@@ -1,0 +1,55 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+
+export async function GET(request: NextRequest) {
+  try {
+    const bookId = request.nextUrl.searchParams.get("bookId");
+    const annotations = await prisma.annotation.findMany({
+      where: bookId ? { bookId } : undefined,
+      include: {
+        book: { select: { id: true, title: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    return NextResponse.json({ annotations });
+  } catch (error) {
+    console.error("GET /api/annotations error:", error);
+    return NextResponse.json({ error: "Failed to load annotations" }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { bookId, cfiRange, highlightedText, noteContent, colorCode } = body as {
+      bookId?: string;
+      cfiRange?: string;
+      highlightedText?: string;
+      noteContent?: string | null;
+      colorCode?: string;
+    };
+
+    if (!bookId || !cfiRange || !highlightedText) {
+      return NextResponse.json(
+        { error: "bookId, cfiRange, and highlightedText are required" },
+        { status: 400 }
+      );
+    }
+
+    const annotation = await prisma.annotation.create({
+      data: {
+        bookId,
+        cfiRange,
+        highlightedText: highlightedText.trim(),
+        noteContent: noteContent?.trim() || null,
+        colorCode: colorCode || "yellow",
+      },
+    });
+
+    return NextResponse.json({ annotation }, { status: 201 });
+  } catch (error) {
+    console.error("POST /api/annotations error:", error);
+    return NextResponse.json({ error: "Failed to create annotation" }, { status: 500 });
+  }
+}
