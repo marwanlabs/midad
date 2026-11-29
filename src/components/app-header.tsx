@@ -6,22 +6,27 @@ import {
   BookA,
   BookMarked,
   BookOpen,
+  Download,
   Library,
   Moon,
   Search,
   Settings,
   Sun,
+  WifiOff,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ExportDialog } from "./export-dialog";
 import { GlobalSearchDrawer } from "./global-search-drawer";
 import { DictionaryManagerDialog } from "./dictionary-manager-dialog";
 import { useAppTheme } from "./theme-provider";
+import { usePwa } from "./pwa-register";
 import { useI18n } from "@/lib/i18n";
 
 export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, toggleTheme } = useAppTheme();
+  const { isOnline, pendingSync, canInstall, installPwa } = usePwa();
   const { t } = useI18n();
 
   return (
@@ -72,6 +77,23 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
           </nav>
 
           <div className="flex items-center gap-1.5">
+            {!isOnline && (
+              <Badge variant="destructive" className="gap-1 text-[11px]">
+                <WifiOff className="h-3 w-3" />
+                Offline{pendingSync > 0 ? ` (${pendingSync})` : ""}
+              </Badge>
+            )}
+            {canInstall && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={installPwa}
+                className="hidden sm:inline-flex"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Install
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"

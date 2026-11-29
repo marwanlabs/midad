@@ -1,18 +1,35 @@
 {
+  "id": "/",
   "name": "Maktaba — Personal EPUB Reader & Vocabulary Builder",
   "short_name": "Maktaba",
-  "description": "Self-hosted, mobile-first EPUB Reader with Arabic/English RTL support, offline dictionary, and vocabulary builder.",
+  "description": "Self-hosted, offline-first EPUB Reader with Arabic/English RTL support, offline dictionaries, and vocabulary builder.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#0f1115",
   "theme_color": "#1e293b",
   "orientation": "any",
+  "categories": ["books", "education"],
   "icons": [
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Library",
+      "url": "/"
+    },
+    {
+      "name": "Vocabulary",
+      "url": "/vocabulary"
+    },
+    {
+      "name": "Settings",
+      "url": "/settings"
     }
   ]
 }

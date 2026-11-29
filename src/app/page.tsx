@@ -2,7 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Loader2, MoreVertical, Trash2 } from "lucide-react";
+import {
+  BookOpen,
+  CheckCircle2,
+  CloudDownload,
+  Loader2,
+  MoreVertical,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { UploadBookDialog } from "@/components/upload-book-dialog";
@@ -14,6 +21,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { syncDictionariesToIndexedDB } from "@/lib/dictionary-db";
+import { useI18n } from "@/lib/i18n";
+import {
+  cacheBooksList,
+  downloadBookOffline,
+  getCachedBooksList,
+  listOfflineBookIds,
+  removeOfflineBook,
+} from "@/lib/offline-store";
 
 interface BookItem {
   id: string;
@@ -30,18 +45,39 @@ interface BookItem {
 }
 
 export default function LibraryPage() {
+  const { t } = useI18n();
   const [books, setBooks] = useState<BookItem[]>([]);
+  const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchBooks = useCallback(async () => {
     try {
+      const savedIds = await listOfflineBookIds();
+      setOfflineIds(new Set(savedIds));
+
       const res = await fetch("/api/books");
       if (res.ok) {
         const data = await res.json();
-        setBooks(data.books || []);
+        const list = (data.books || []) as BookItem[];
+        setBooks(list);
+        await cacheBooksList(list);
+        return;
       }
+      throw new Error("Network error");
     } catch {
-      toast.error("Could not load library");
+      const cached = await getCachedBooksList();
+      if (cached.length > 0) {
+        setBooks(
+          cached.map((b) => ({
+            ...b,
+            annotationsCount: b.annotationsCount ?? 0,
+            vocabularyCount: b.vocabularyCount ?? 0,
+          }))
+        );
+      } else {
+        toast.error("Could not load library");
+      }
     } finally {
       setLoading(false);
     }
@@ -49,14 +85,38 @@ export default function LibraryPage() {
 
   useEffect(() => {
     fetchBooks();
-    // Pre-warm offline IndexedDB dictionary cache in background
     syncDictionariesToIndexedDB().catch(() => {});
   }, [fetchBooks]);
+
+  async function handleToggleOffline(book: BookItem) {
+    if (offlineIds.has(book.id)) {
+      await removeOfflineBook(book.id);
+      setOfflineIds((prev) => {
+        const next = new Set(prev);
+        next.delete(book.id);
+        return next;
+      });
+      toast.success(`Removed offline copy of "${book.title}"`);
+      return;
+    }
+
+    setDownloadingId(book.id);
+    try {
+      await downloadBookOffline(book.id);
+      setOfflineIds((prev) => new Set(prev).add(book.id));
+      toast.success(`"${book.title}" is now ready for offline reading`);
+    } catch {
+      toast.error("Failed to download book for offline reading");
+    } finally {
+      setDownloadingId(null);
+    }
+  }
 
   async function handleDelete(book: BookItem) {
     try {
       const res = await fetch(`/api/books/${book.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
+      await removeOfflineBook(book.id);
       setBooks((prev) => prev.filter((b) => b.id !== book.id));
       toast.success(`Removed "${book.title}"`);
     } catch {
@@ -71,9 +131,9 @@ export default function LibraryPage() {
       <main className="mx-auto max-w-6xl px-4 py-6">
         <div className="mb-6 flex items-end justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">My Library</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{t("myLibrary")}</h1>
             <p className="text-sm text-muted-foreground">
-              {books.length} {books.length === 1 ? "book" : "books"} ready for offline reading
+              {books.length} {books.length === 1 ? t("bookReady") : t("booksReady")}
             </p>
           </div>
         </div>
@@ -87,9 +147,9 @@ export default function LibraryPage() {
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
               <BookOpen className="h-7 w-7" />
             </div>
-            <h2 className="mt-4 text-lg font-semibold">Your shelf is empty</h2>
+            <h2 className="mt-4 text-lg font-semibold">{t("emptyShelf")}</h2>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-              Upload your first DRM-free Arabic or English EPUB to start reading, highlighting, and building your vocabulary.
+              {t("emptyShelfDesc")}
             </p>
             <div className="mt-5">
               <UploadBookDialog onUploaded={fetchBooks} />
@@ -99,6 +159,8 @@ export default function LibraryPage() {
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {books.map((book) => {
               const pct = Math.round(book.progress?.progressPercentage ?? 0);
+              const isOfflineReady = offlineIds.has(book.id);
+              const isDownloading = downloadingId === book.id;
               return (
                 <div
                   key={book.id}
@@ -121,9 +183,18 @@ export default function LibraryPage() {
                           </span>
                         </div>
                       )}
-                      <span className="absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white backdrop-blur-xs">
+                      <span className="absolute start-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white backdrop-blur-xs">
                         {book.language}
                       </span>
+                      {isOfflineReady && (
+                        <span
+                          title="Available offline"
+                          className="absolute end-2 top-2 inline-flex items-center gap-1 rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs"
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          Offline
+                        </span>
+                      )}
                     </div>
                   </Link>
 
@@ -154,10 +225,18 @@ export default function LibraryPage() {
                             className="h-7 w-7 shrink-0"
                             aria-label="Book options"
                           >
-                            <MoreVertical className="h-4 w-4" />
+                            {isDownloading ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <MoreVertical className="h-4 w-4" />
+                            )}
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => handleToggleOffline(book)}>
+                            <CloudDownload className="h-4 w-4" />
+                            {isOfflineReady ? "Remove Offline Copy" : "Download for Offline"}
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             className="text-destructive focus:text-destructive"
                             onClick={() => handleDelete(book)}

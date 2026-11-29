@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Inter, Amiri } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
-import { PwaRegister } from "@/components/pwa-register";
+import { PwaProvider } from "@/components/pwa-register";
 import { ThemeProvider } from "@/components/theme-provider";
 import { I18nProvider } from "@/lib/i18n";
 import "./globals.css";
@@ -72,9 +72,10 @@ export default function RootLayout({
       <body className="min-h-dvh font-sans antialiased">
         <ThemeProvider>
           <I18nProvider>
-            <PwaRegister />
-            {children}
-            <Toaster />
+            <PwaProvider>
+              {children}
+              <Toaster />
+            </PwaProvider>
           </I18nProvider>
         </ThemeProvider>
       </body>

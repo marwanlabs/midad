@@ -45,6 +45,14 @@ import {
   lookupWordOfflineAll,
   type CachedDictEntry,
 } from "@/lib/dictionary-db";
+import {
+  cacheBookAnnotations,
+  enqueueSync,
+  getCachedBook,
+  getCachedBookAnnotations,
+  getOfflineEpub,
+  saveEpubOffline,
+} from "@/lib/offline-store";
 import { useI18n } from "@/lib/i18n";
 import { DEFAULT_TYPOGRAPHY, loadAppSettings } from "@/lib/reader-settings";
 import { isArabicText, normalizeArabic } from "@/lib/utils";
@@ -415,15 +423,22 @@ export function EpubReader({ bookId }: { bookId: string }) {
       }
       if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
       progressTimerRef.current = setTimeout(() => {
+        const payload = {
+          bookId,
+          currentCfi: cfi,
+          progressPercentage: pct,
+        };
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          enqueueSync("progress", payload);
+          return;
+        }
         fetch("/api/progress", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            bookId,
-            currentCfi: cfi,
-            progressPercentage: pct,
-          }),
-        }).catch(() => {});
+          body: JSON.stringify(payload),
+        }).catch(() => {
+          enqueueSync("progress", payload);
+        });
       }, 800);
     },
     [bookId]
@@ -435,26 +450,53 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
     async function init() {
       try {
-        const res = await fetch(`/api/books/${bookId}`);
-        if (!res.ok) throw new Error("Book not found");
-        const data = (await res.json()) as { book: BookMeta };
+        let bookMeta: BookMeta | null = null;
+        try {
+          const res = await fetch(`/api/books/${bookId}`);
+          if (res.ok) {
+            const data = (await res.json()) as { book: BookMeta };
+            bookMeta = data.book;
+            await cacheBookAnnotations(bookId, bookMeta.annotations || []);
+          }
+        } catch {
+          // Offline fallback
+        }
+
+        if (!bookMeta) {
+          const cached = await getCachedBook(bookId);
+          const cachedAnns = await getCachedBookAnnotations<AnnotationRecord>(bookId);
+          if (!cached) throw new Error("Book not available offline");
+          bookMeta = {
+            id: cached.id,
+            title: cached.title,
+            author: cached.author,
+            language: cached.language,
+            progress: cached.progress,
+            annotations: cachedAnns,
+          };
+        }
         if (!mounted) return;
 
         const rtl =
-          data.book.language === "ar" || isArabicText(data.book.title || "");
+          bookMeta.language === "ar" || isArabicText(bookMeta.title || "");
         setIsRtlBook(rtl);
         isRtlBookRef.current = rtl;
 
-        setMeta(data.book);
-        setAnnotations(data.book.annotations || []);
-        annotationsRef.current = data.book.annotations || [];
-        if (data.book.progress) {
-          setProgressPct(data.book.progress.progressPercentage);
+        setMeta(bookMeta);
+        setAnnotations(bookMeta.annotations || []);
+        annotationsRef.current = bookMeta.annotations || [];
+        if (bookMeta.progress) {
+          setProgressPct(bookMeta.progress.progressPercentage);
         }
 
-        const epubRes = await fetch(`/api/books/${bookId}/file`);
-        if (!epubRes.ok) throw new Error("Failed to download EPUB");
-        const arrayBuffer = await epubRes.arrayBuffer();
+        // Load EPUB from IndexedDB offline cache first, or download & cache automatically
+        let arrayBuffer = await getOfflineEpub(bookId);
+        if (!arrayBuffer) {
+          const epubRes = await fetch(`/api/books/${bookId}/file`);
+          if (!epubRes.ok) throw new Error("Failed to download EPUB");
+          arrayBuffer = await epubRes.arrayBuffer();
+          saveEpubOffline(bookId, arrayBuffer).catch(() => {});
+        }
         if (!mounted || !viewerRef.current) return;
 
         const book = ePub(arrayBuffer);
@@ -481,7 +523,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
           // ignore
         }
         const startCfi =
-          initialCfiParam || localSavedCfi || data.book.progress?.currentCfi;
+          initialCfiParam || localSavedCfi || bookMeta.progress?.currentCfi;
         await rendition.display(startCfi || undefined);
 
         const nav = await book.loaded.navigation;
@@ -773,47 +815,55 @@ export function EpubReader({ bookId }: { bookId: string }) {
       return;
     }
 
+    const payload = {
+      bookId,
+      word: selectedText.split(/\s+/)[0] || selectedText,
+      contextSentence: selectedText,
+      translation: definition,
+      sourceLanguage: isArabicText(selectedText) ? "ar" : "en",
+      targetLanguage: isArabicText(definition) ? "ar" : "en",
+      source: "manual",
+    };
+
     try {
       const res = await fetch("/api/vocabulary", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookId,
-          word: selectedText.split(/\s+/)[0] || selectedText,
-          contextSentence: selectedText,
-          translation: definition,
-          sourceLanguage: isArabicText(selectedText) ? "ar" : "en",
-          targetLanguage: isArabicText(definition) ? "ar" : "en",
-          source: "manual",
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error();
       toast.success("Saved to Vocabulary Builder (Manual)");
       handleSelectionDrawerChange(false);
     } catch {
-      toast.error("Failed to save vocabulary");
+      await enqueueSync("createVocab", payload);
+      toast.info("Saved offline — will sync when back online");
+      handleSelectionDrawerChange(false);
     }
   }
 
   async function handleSaveHighlight() {
     if (!selectedCfi || !selectedText) return;
+    const payload = {
+      bookId,
+      cfiRange: selectedCfi,
+      highlightedText: selectedText,
+      noteContent: noteInput.trim() || null,
+      colorCode: highlightColor,
+    };
+    const fill = HIGHLIGHT_COLORS[highlightColor] || HIGHLIGHT_COLORS.yellow;
+
     try {
       const res = await fetch("/api/annotations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookId,
-          cfiRange: selectedCfi,
-          highlightedText: selectedText,
-          noteContent: noteInput.trim() || null,
-          colorCode: highlightColor,
-        }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error();
       const data = await res.json();
-      setAnnotations((prev) => [data.annotation, ...prev]);
+      const nextList = [data.annotation, ...annotationsRef.current];
+      setAnnotations(nextList);
+      cacheBookAnnotations(bookId, nextList);
 
-      const fill = HIGHLIGHT_COLORS[highlightColor] || HIGHLIGHT_COLORS.yellow;
       renditionRef.current?.annotations.highlight(
         selectedCfi,
         {},
@@ -825,19 +875,43 @@ export function EpubReader({ bookId }: { bookId: string }) {
       toast.success("Highlight saved");
       handleSelectionDrawerChange(false);
     } catch {
-      toast.error("Failed to save highlight");
+      const localAnn: AnnotationRecord = {
+        id: `offline-${Date.now()}`,
+        cfiRange: selectedCfi,
+        highlightedText: selectedText,
+        noteContent: noteInput.trim() || null,
+        colorCode: highlightColor,
+      };
+      const nextList = [localAnn, ...annotationsRef.current];
+      setAnnotations(nextList);
+      await cacheBookAnnotations(bookId, nextList);
+      await enqueueSync("createAnnotation", payload);
+      renditionRef.current?.annotations.highlight(
+        selectedCfi,
+        {},
+        undefined,
+        undefined,
+        { fill, "fill-opacity": "0.45" }
+      );
+      toast.info("Highlight saved offline — will sync when back online");
+      handleSelectionDrawerChange(false);
     }
   }
 
   async function handleDeleteAnnotation(ann: AnnotationRecord) {
+    const nextList = annotationsRef.current.filter((a) => a.id !== ann.id);
+    setAnnotations(nextList);
+    renditionRef.current?.annotations.remove(ann.cfiRange, "highlight");
+    await cacheBookAnnotations(bookId, nextList);
     try {
       const res = await fetch(`/api/annotations/${ann.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
-      setAnnotations((prev) => prev.filter((a) => a.id !== ann.id));
-      renditionRef.current?.annotations.remove(ann.cfiRange, "highlight");
       toast.success("Highlight removed");
     } catch {
-      toast.error("Failed to remove highlight");
+      if (!ann.id.startsWith("offline-")) {
+        await enqueueSync("deleteAnnotation", { id: ann.id });
+      }
+      toast.info("Removed offline — will sync when back online");
     }
   }
 

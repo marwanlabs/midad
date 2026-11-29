@@ -26,6 +26,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  cacheVocabularyList,
+  enqueueSync,
+  getCachedVocabularyList,
+} from "@/lib/offline-store";
 import { isArabicText } from "@/lib/utils";
 
 interface VocabItem {
@@ -68,10 +73,21 @@ export default function VocabularyPage() {
       const res = await fetch(`/api/vocabulary?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setItems(data.items || []);
+        const list = (data.items || []) as VocabItem[];
+        setItems(list);
+        if (!query.trim() && statusFilter === "all" && sourceFilter === "all") {
+          await cacheVocabularyList(list);
+        }
+        return;
       }
+      throw new Error("Offline");
     } catch {
-      toast.error("Failed to load vocabulary");
+      const cached = await getCachedVocabularyList<VocabItem>();
+      if (cached.length > 0) {
+        setItems(cached);
+      } else {
+        toast.error("Failed to load vocabulary");
+      }
     } finally {
       setLoading(false);
     }
@@ -114,29 +130,32 @@ export default function VocabularyPage() {
   }
 
   async function toggleMastered(item: VocabItem) {
+    const nextMastered = !item.mastered;
+    setItems((prev) =>
+      prev.map((v) => (v.id === item.id ? { ...v, mastered: nextMastered } : v))
+    );
     try {
       const res = await fetch(`/api/vocabulary/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mastered: !item.mastered }),
+        body: JSON.stringify({ mastered: nextMastered }),
       });
       if (!res.ok) throw new Error();
-      setItems((prev) =>
-        prev.map((v) => (v.id === item.id ? { ...v, mastered: !v.mastered } : v))
-      );
     } catch {
-      toast.error("Could not update word");
+      await enqueueSync("toggleMastered", { id: item.id, mastered: nextMastered });
+      toast.info("Saved offline — will sync when back online");
     }
   }
 
   async function deleteItem(id: string) {
+    setItems((prev) => prev.filter((v) => v.id !== id));
     try {
       const res = await fetch(`/api/vocabulary/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
-      setItems((prev) => prev.filter((v) => v.id !== id));
       toast.success("Word removed");
     } catch {
-      toast.error("Could not delete word");
+      await enqueueSync("deleteVocab", { id });
+      toast.info("Removed offline — will sync when back online");
     }
   }
 
