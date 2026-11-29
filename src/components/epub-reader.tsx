@@ -16,6 +16,7 @@ import {
   List,
   Loader2,
   Minus,
+  Palette,
   Plus,
   RotateCcw,
   Search,
@@ -40,6 +41,7 @@ import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DictionaryManagerDialog } from "@/components/dictionary-manager-dialog";
+import { useAppTheme } from "@/components/theme-provider";
 import {
   cacheWordInIndexedDB,
   lookupWordOfflineAll,
@@ -213,8 +215,19 @@ function injectEpubDocumentStyles(
     doc.head.appendChild(styleEl);
   }
 
+  // Detect short title/author/dedication pages (<= 3 short blocks, no long paragraphs)
+  // so they vertically center cleanly like Kindle
+  const bodyTextLen = (doc.body?.textContent || "").trim().length;
+  const blockCount = doc.body?.querySelectorAll("p, h1, h2, h3, h4, div").length || 0;
+  const isShortTitlePage = bodyTextLen > 0 && bodyTextLen < 180 && blockCount <= 5;
+
   styleEl.textContent = `
-    html, body {
+    html {
+      height: 100% !important;
+      background-color: ${colors.bg} !important;
+    }
+    body {
+      min-height: 100% !important;
       background-color: ${colors.bg} !important;
       color: ${colors.fg} !important;
       font-family: "${prefs.googleFont}", Georgia, serif !important;
@@ -224,7 +237,12 @@ function injectEpubDocumentStyles(
       letter-spacing: ${prefs.letterSpacing}px !important;
       padding-left: ${prefs.margin}px !important;
       padding-right: ${prefs.margin}px !important;
-      ${isRtlBook ? "direction: rtl !important; text-align: right !important;" : ""}
+      ${isRtlBook ? "direction: rtl !important;" : ""}
+      ${
+        isShortTitlePage
+          ? "display: flex !important; flex-direction: column !important; justify-content: center !important; align-items: center !important; text-align: center !important; min-height: 82vh !important;"
+          : ""
+      }
     }
     body * {
       background-color: transparent !important;
@@ -248,6 +266,7 @@ function injectEpubDocumentStyles(
 
 export function EpubReader({ bookId }: { bookId: string }) {
   const { t } = useI18n();
+  const { theme: appTheme } = useAppTheme();
   const searchParams = useSearchParams();
   const initialCfiParam = searchParams.get("cfi");
 
@@ -261,9 +280,22 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const isRtlBookRef = useRef(false);
   const searchReqIdRef = useRef(0);
 
-  // Initialize synchronously from localStorage to prevent white flash on refresh
+  // Initialize from localStorage on client mount (fixes SSR hydration mismatch on top/bottom HUD bars)
   const [prefs, setPrefs] = useState<SavedPrefs>(() => readSavedPrefsSync());
   const prefsRef = useRef<SavedPrefs>(prefs);
+  const hydratedRef = useRef(false);
+
+  useEffect(() => {
+    const saved = readSavedPrefsSync();
+    // If user hasn't explicitly saved a reader theme yet, inherit the app-wide theme
+    const hasSavedPrefs = Boolean(localStorage.getItem(PREFS_KEY));
+    if (!hasSavedPrefs && appTheme in THEME_STYLES) {
+      saved.theme = appTheme as ReaderTheme;
+    }
+    setPrefs(saved);
+    prefsRef.current = saved;
+    hydratedRef.current = true;
+  }, [appTheme]);
 
   const [meta, setMeta] = useState<BookMeta | null>(null);
   const [isRtlBook, setIsRtlBook] = useState(false);
@@ -309,6 +341,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
   useEffect(() => {
     prefsRef.current = prefs;
+    if (!hydratedRef.current) return;
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     } catch {
@@ -1046,6 +1079,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
             aria-label={t("contentsHighlights")}
           >
             <List className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setTypoOpen(true)}
+            aria-label={t("readingTheme")}
+            title={t("readingTheme")}
+          >
+            <Palette className="h-5 w-5" />
           </Button>
           <Button
             variant="ghost"
