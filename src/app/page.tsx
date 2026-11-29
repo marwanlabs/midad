@@ -302,7 +302,7 @@ export default function LibraryPage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filteredBooks.map((book, idx) => {
               const pct = Math.round(book.progress?.progressPercentage ?? 0);
               const isOfflineReady = offlineIds.has(book.id);
@@ -317,10 +317,10 @@ export default function LibraryPage() {
                     delay: shouldReduceMotion ? 0 : Math.min(idx * 0.035, 0.25),
                     ease: [0.23, 1, 0.32, 1],
                   }}
-                  className="group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs transition-[transform,box-shadow] duration-150 ease-[var(--ease-out)] hover:shadow-md active:scale-[0.985]"
+                  className="group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs transition-[transform,box-shadow] duration-150 ease-[var(--ease-out)] hover:shadow-lg active:scale-[0.985]"
                 >
                   <Link href={`/read/${book.id}`} className="block">
-                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-muted">
+                    <div className="relative aspect-[3/4] w-full overflow-hidden bg-muted">
                       {book.hasCover ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
