@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 export type AppTheme =
   | "light"
   | "dark"
+  | "oled"
   | "sepia"
   | "dracula"
   | "catppuccin-mocha"
@@ -26,6 +27,7 @@ export interface AppThemeMeta {
 export const APP_THEMES: AppThemeMeta[] = [
   { id: "light", label: "Light", isDark: false, bg: "#ffffff", fg: "#0f172a", accent: "#2563eb" },
   { id: "dark", label: "Dark", isDark: true, bg: "#0f1115", fg: "#f1f5f9", accent: "#60a5fa" },
+  { id: "oled", label: "OLED Black", isDark: true, bg: "#000000", fg: "#e5e5e5", accent: "#60a5fa" },
   { id: "sepia", label: "Sepia", isDark: false, bg: "#f4ecd8", fg: "#3b2f2f", accent: "#8b5a2b" },
   { id: "dracula", label: "Dracula", isDark: true, bg: "#282a36", fg: "#f8f8f2", accent: "#bd93f9" },
   { id: "catppuccin-mocha", label: "Catppuccin Mocha", isDark: true, bg: "#1e1e2e", fg: "#cdd6f4", accent: "#cba6f7" },

@@ -45,7 +45,7 @@ const INIT_SCRIPT = `
 (function(){
   try {
     var t = localStorage.getItem('maktaba-app-theme');
-    var darkSet = {dark:1,dracula:1,'catppuccin-mocha':1,nord:1,gruvbox:1,'solarized-dark':1,'rose-pine':1};
+    var darkSet = {dark:1,oled:1,dracula:1,'catppuccin-mocha':1,nord:1,gruvbox:1,'solarized-dark':1,'rose-pine':1};
     if (t) {
       document.documentElement.setAttribute('data-theme', t);
       if (darkSet[t]) document.documentElement.classList.add('dark');
