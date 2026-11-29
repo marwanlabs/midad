@@ -7,6 +7,7 @@ import ePub, { type Book, type NavItem, type Rendition } from "epubjs";
 import {
   ArrowLeft,
   BookA,
+  Bookmark,
   BookMarked,
   Check,
   ChevronLeft,
@@ -99,6 +100,16 @@ interface BookMeta {
 interface LocalSearchHit {
   cfi: string;
   excerpt: string;
+  chapterTitle: string | null;
+  locationPct: number | null;
+}
+
+interface BookmarkRecord {
+  id: string;
+  cfi: string;
+  chapterTitle: string | null;
+  progressPercentage: number;
+  createdAt: string;
 }
 
 interface GoogleFontItem {
@@ -304,12 +315,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [showHud, setShowHud] = useState(true);
   const [toc, setToc] = useState<NavItem[]>([]);
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
+  const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
+  const [highlightFilter, setHighlightFilter] = useState<string>("all");
+  const [highlightSort, setHighlightSort] = useState<"newest" | "oldest" | "color">("newest");
   const [progressPct, setProgressPct] = useState(0);
   const [currentLabel, setCurrentLabel] = useState("");
 
   // Drawers
   const [tocOpen, setTocOpen] = useState(false);
-  const [tocTab, setTocTab] = useState<"chapters" | "highlights">("chapters");
+  const [tocTab, setTocTab] = useState<"chapters" | "highlights" | "bookmarks">("chapters");
   const [typoOpen, setTypoOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectionOpen, setSelectionOpen] = useState(false);
@@ -556,6 +570,14 @@ export function EpubReader({ bookId }: { bookId: string }) {
         if (bookMeta.progress) {
           setProgressPct(bookMeta.progress.progressPercentage);
         }
+
+        // Load bookmarks for this book
+        fetch(`/api/bookmarks?bookId=${bookId}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((bData) => {
+            if (mounted && bData?.bookmarks) setBookmarks(bData.bookmarks);
+          })
+          .catch(() => {});
 
         // Load EPUB from IndexedDB offline cache first, or download & cache automatically
         let arrayBuffer = await getOfflineEpub(bookId);
@@ -969,9 +991,23 @@ export function EpubReader({ bookId }: { bookId: string }) {
         for (const item of spineItems) {
           if (reqId !== searchReqIdRef.current) return;
           await item.load(book.load.bind(book));
+          const chapterMatch = toc.find((navItem) =>
+            item.href && navItem.href.split("#")[0].endsWith(item.href.split("#")[0])
+          );
+          const chapterTitle = chapterMatch?.label?.trim() || item.idref || null;
+
           const nativeResults = await item.find(q);
           for (const r of nativeResults) {
-            hits.push({ cfi: r.cfi, excerpt: r.excerpt });
+            const pct =
+              book.locations.length() > 0
+                ? Math.round(book.locations.percentageFromCfi(r.cfi) * 100)
+                : null;
+            hits.push({
+              cfi: r.cfi,
+              excerpt: r.excerpt,
+              chapterTitle,
+              locationPct: pct,
+            });
           }
           if (nativeResults.length === 0 && isArabicText(q) && item.document?.body) {
             const bodyText = item.document.body.textContent || "";
@@ -979,7 +1015,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
             const idx = normBody.indexOf(normalizedQ);
             if (idx !== -1) {
               const snippet = bodyText.slice(Math.max(0, idx - 40), idx + 80).trim();
-              hits.push({ cfi: item.href, excerpt: snippet });
+              hits.push({
+                cfi: item.href,
+                excerpt: snippet,
+                chapterTitle,
+                locationPct: null,
+              });
             }
           }
           item.unload();
@@ -999,6 +1040,47 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
     return () => clearTimeout(timer);
   }, [localQuery, searchOpen]);
+
+  const activePageBookmark = bookmarks.find(
+    (b) => b.cfi === currentCfiRef.current
+  );
+
+  async function handleToggleBookmark() {
+    const cfi = currentCfiRef.current;
+    if (!cfi) return;
+
+    if (activePageBookmark) {
+      setBookmarks((prev) => prev.filter((b) => b.id !== activePageBookmark.id));
+      await fetch(`/api/bookmarks/${activePageBookmark.id}`, { method: "DELETE" }).catch(() => {});
+      toast.success("Bookmark removed");
+      return;
+    }
+
+    try {
+      const res = await fetch("/api/bookmarks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookId,
+          cfi,
+          chapterTitle: currentLabel || meta?.title || null,
+          progressPercentage: progressPct,
+        }),
+      });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setBookmarks((prev) => [data.bookmark, ...prev]);
+      toast.success("Page bookmarked");
+    } catch {
+      toast.error("Failed to save bookmark");
+    }
+  }
+
+  async function handleDeleteBookmark(id: string) {
+    setBookmarks((prev) => prev.filter((b) => b.id !== id));
+    await fetch(`/api/bookmarks/${id}`, { method: "DELETE" }).catch(() => {});
+    toast.success("Bookmark removed");
+  }
 
   async function handleRemoveAutoSaved() {
     if (!autoSavedId) return;
@@ -1154,6 +1236,19 @@ export function EpubReader({ bookId }: { bookId: string }) {
           <Button
             variant="ghost"
             size="icon"
+            onClick={handleToggleBookmark}
+            aria-label="Bookmark page"
+            title={activePageBookmark ? "Remove bookmark" : "Bookmark this page"}
+          >
+            <Bookmark
+              className={`h-5 w-5 ${
+                activePageBookmark ? "fill-amber-500 text-amber-500" : ""
+              }`}
+            />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => setSearchOpen(true)}
             aria-label={t("searchInBook")}
           >
@@ -1294,22 +1389,27 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </div>
       </footer>
 
-      {/* TOC & Highlights Drawer (Full RTL + shadcn Tabs) */}
+      {/* TOC, Highlights (Filtered/Sorted) & Bookmarks Drawer */}
       <Drawer open={tocOpen} onOpenChange={setTocOpen}>
         <DrawerContent>
           <DrawerHeader>
             <DrawerTitle>{t("contentsHighlights")}</DrawerTitle>
             <Tabs
               value={tocTab}
-              onValueChange={(v) => setTocTab(v as "chapters" | "highlights")}
+              onValueChange={(v) =>
+                setTocTab(v as "chapters" | "highlights" | "bookmarks")
+              }
               className="mt-2 w-full"
             >
-              <TabsList className="grid w-full grid-cols-2">
+              <TabsList className="grid w-full grid-cols-3">
                 <TabsTrigger value="chapters">
                   {t("chapters")} ({toc.length})
                 </TabsTrigger>
                 <TabsTrigger value="highlights">
                   {t("highlights")} ({annotations.length})
+                </TabsTrigger>
+                <TabsTrigger value="bookmarks">
+                  Bookmarks ({bookmarks.length})
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -1341,45 +1441,140 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   </p>
                 )}
               </div>
+            ) : tocTab === "highlights" ? (
+              <div className="space-y-3">
+                {/* Color Filter & Sort Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    {(["all", "yellow", "green", "blue", "pink"] as const).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setHighlightFilter(c)}
+                        className={`cursor-pointer rounded-full border px-2 py-0.5 text-[11px] capitalize transition-all ${
+                          highlightFilter === c
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "bg-muted/50 hover:bg-accent"
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    value={highlightSort}
+                    onChange={(e) =>
+                      setHighlightSort(e.target.value as "newest" | "oldest" | "color")
+                    }
+                    className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="newest">Newest</option>
+                    <option value="oldest">Oldest</option>
+                    <option value="color">By Color</option>
+                  </select>
+                </div>
+
+                <div className="space-y-2">
+                  {[...annotations]
+                    .filter((a) =>
+                      highlightFilter === "all"
+                        ? true
+                        : (a.colorCode || "yellow") === highlightFilter
+                    )
+                    .sort((a, b) => {
+                      if (highlightSort === "color") {
+                        return (a.colorCode || "yellow").localeCompare(
+                          b.colorCode || "yellow"
+                        );
+                      }
+                      return highlightSort === "oldest" ? 1 : -1;
+                    })
+                    .map((ann) => {
+                      const rtl = isArabicText(ann.highlightedText) || isRtlBook;
+                      const barColor =
+                        HIGHLIGHT_COLORS[ann.colorCode || "yellow"] ||
+                        HIGHLIGHT_COLORS.yellow;
+                      return (
+                        <div
+                          key={ann.id}
+                          className="flex items-start justify-between gap-2 rounded-xl border p-3"
+                          style={{ borderInlineStartWidth: "4px", borderInlineStartColor: barColor }}
+                        >
+                          <button
+                            type="button"
+                            dir={rtl ? "rtl" : "ltr"}
+                            onClick={() => {
+                              renditionRef.current?.display(ann.cfiRange);
+                              setTocOpen(false);
+                            }}
+                            className="min-w-0 flex-1 text-start"
+                          >
+                            <p className="text-sm">&ldquo;{ann.highlightedText}&rdquo;</p>
+                            {ann.noteContent && (
+                              <p className="mt-1 text-xs text-primary" dir="auto">
+                                {ann.noteContent}
+                              </p>
+                            )}
+                          </button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => handleDeleteAnnotation(ann)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  {annotations.length === 0 && (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      Select any text while reading to highlight or add a note.
+                    </p>
+                  )}
+                </div>
+              </div>
             ) : (
               <div className="space-y-2">
-                {annotations.map((ann) => {
-                  const rtl = isArabicText(ann.highlightedText) || isRtlBook;
-                  return (
-                    <div
-                      key={ann.id}
-                      className="flex items-start justify-between gap-2 rounded-xl border p-3"
+                {bookmarks.map((bm) => (
+                  <div
+                    key={bm.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border p-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        renditionRef.current?.display(bm.cfi);
+                        setTocOpen(false);
+                      }}
+                      className="min-w-0 flex-1 text-start"
                     >
-                      <button
-                        type="button"
-                        dir={rtl ? "rtl" : "ltr"}
-                        onClick={() => {
-                          renditionRef.current?.display(ann.cfiRange);
-                          setTocOpen(false);
-                        }}
-                        className="min-w-0 flex-1 text-start"
-                      >
-                        <p className="text-sm">&ldquo;{ann.highlightedText}&rdquo;</p>
-                        {ann.noteContent && (
-                          <p className="mt-1 text-xs text-primary" dir="auto">
-                            {ann.noteContent}
-                          </p>
-                        )}
-                      </button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                        onClick={() => handleDeleteAnnotation(ann)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  );
-                })}
-                {annotations.length === 0 && (
+                      <div className="flex items-center gap-2">
+                        <Bookmark className="h-4 w-4 shrink-0 fill-amber-500 text-amber-500" />
+                        <span className="truncate text-sm font-medium" dir="auto">
+                          {bm.chapterTitle || "Bookmarked Page"}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        <Badge variant="secondary" className="text-[10px]">
+                          {Math.round(bm.progressPercentage)}%
+                        </Badge>
+                        <span>{new Date(bm.createdAt).toLocaleDateString()}</span>
+                      </div>
+                    </button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      onClick={() => handleDeleteBookmark(bm.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                {bookmarks.length === 0 && (
                   <p className="py-8 text-center text-sm text-muted-foreground">
-                    Select any text while reading to highlight or add a note.
+                    Tap the Bookmark icon in the top bar to save pages here.
                   </p>
                 )}
               </div>
@@ -1654,7 +1849,19 @@ export function EpubReader({ bookId }: { bookId: string }) {
                     }}
                     className="w-full rounded-xl border bg-card p-3 text-start text-sm transition-colors hover:bg-accent"
                   >
-                    {hit.excerpt}
+                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                      {hit.chapterTitle && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {hit.chapterTitle}
+                        </Badge>
+                      )}
+                      {hit.locationPct !== null && (
+                        <Badge variant="outline" className="text-[10px]">
+                          Loc {hit.locationPct}%
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="leading-relaxed">{hit.excerpt}</p>
                   </button>
                 );
               })}
