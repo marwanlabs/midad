@@ -54,6 +54,11 @@ import {
   saveEpubOffline,
 } from "@/lib/offline-store";
 import { useI18n } from "@/lib/i18n";
+import {
+  isFootnoteLink,
+  resolveFootnoteFromBook,
+  type ResolvedFootnote,
+} from "@/lib/epub-footnotes";
 import { DEFAULT_TYPOGRAPHY, loadAppSettings } from "@/lib/reader-settings";
 import { isArabicText, normalizeArabic } from "@/lib/utils";
 
@@ -225,6 +230,12 @@ function injectEpubDocumentStyles(
     a, a:link, a:visited {
       color: ${colors.isDark ? "#60a5fa" : "#2563eb"} !important;
     }
+    sup a, a[role="doc-noteref"] {
+      padding: 0 3px !important;
+      border-radius: 4px !important;
+      text-decoration: underline dotted !important;
+      font-weight: 600 !important;
+    }
     ::selection {
       background: ${colors.isDark ? "rgba(96, 165, 250, 0.35)" : "rgba(37, 99, 235, 0.22)"} !important;
       color: ${colors.fg} !important;
@@ -267,6 +278,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [typoOpen, setTypoOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectionOpen, setSelectionOpen] = useState(false);
+  const [activeFootnote, setActiveFootnote] = useState<ResolvedFootnote | null>(null);
 
   // Full Google Fonts Catalog
   const [fontSearch, setFontSearch] = useState("");
@@ -532,9 +544,43 @@ export function EpubReader({ bookId }: { bookId: string }) {
         renditionRef.current = rendition;
 
         // Inject dark/theme CSS & Google Font BEFORE chapter paints (zero white flash)
-        rendition.hooks.content.register((contents: { document: Document }) => {
-          injectEpubDocumentStyles(contents.document, prefsRef.current, isRtlBookRef.current);
-        });
+        // + intercept clicks on Arabic/EPUB footnotes for Kindle-style pop-ups
+        rendition.hooks.content.register(
+          (contents: { document: Document; section?: { href?: string } }) => {
+            injectEpubDocumentStyles(
+              contents.document,
+              prefsRef.current,
+              isRtlBookRef.current
+            );
+
+            contents.document.addEventListener(
+              "click",
+              async (e: MouseEvent) => {
+                const target = e.target as HTMLElement | null;
+                const anchor = target?.closest("a") as HTMLAnchorElement | null;
+                if (!anchor || !isFootnoteLink(anchor)) return;
+
+                e.preventDefault();
+                e.stopPropagation();
+
+                const resolved = await resolveFootnoteFromBook(
+                  book,
+                  contents.document,
+                  contents.section?.href || "",
+                  anchor
+                );
+                if (resolved) {
+                  setActiveFootnote(resolved);
+                } else {
+                  // Fallback: navigate to the link normally if we couldn't extract text
+                  const href = anchor.getAttribute("href");
+                  if (href) rendition.display(href);
+                }
+              },
+              true
+            );
+          }
+        );
 
         let localSavedCfi: string | null = null;
         try {
@@ -1595,6 +1641,58 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   {t("saveHighlight")}
                 </Button>
               </div>
+            </div>
+          </ScrollArea>
+        </DrawerContent>
+      </Drawer>
+
+      {/* Kindle-Style Footnote Pop-up Drawer */}
+      <Drawer
+        open={Boolean(activeFootnote)}
+        onOpenChange={(open) => {
+          if (!open) setActiveFootnote(null);
+        }}
+      >
+        <DrawerContent>
+          <DrawerHeader>
+            <div className="flex items-center justify-between gap-2">
+              <DrawerTitle dir="auto">
+                {isRtlBook || isArabicText(activeFootnote?.content || "")
+                  ? `حاشية ${activeFootnote?.label || ""}`
+                  : `Footnote ${activeFootnote?.label || ""}`}
+              </DrawerTitle>
+              <Badge variant="secondary">{activeFootnote?.label}</Badge>
+            </div>
+          </DrawerHeader>
+          <ScrollArea className="max-h-[55dvh] px-4 pb-6">
+            <p
+              dir={
+                isRtlBook || isArabicText(activeFootnote?.content || "")
+                  ? "rtl"
+                  : "ltr"
+              }
+              className="text-start text-base leading-relaxed"
+              style={{ fontFamily: `"${prefs.googleFont}", Georgia, serif` }}
+            >
+              {activeFootnote?.content}
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              {activeFootnote?.href && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const href = activeFootnote.href;
+                    setActiveFootnote(null);
+                    renditionRef.current?.display(href);
+                  }}
+                >
+                  Jump to Note
+                </Button>
+              )}
+              <Button size="sm" onClick={() => setActiveFootnote(null)}>
+                Close
+              </Button>
             </div>
           </ScrollArea>
         </DrawerContent>
