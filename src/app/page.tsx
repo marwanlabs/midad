@@ -128,7 +128,7 @@ export default function LibraryPage() {
     <div className="min-h-dvh pb-20 md:pb-8">
       <AppHeader rightSlot={<UploadBookDialog onUploaded={fetchBooks} />} />
 
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="mx-auto max-w-6xl px-4 py-6 md:ps-64">
         <div className="mb-6 flex items-end justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{t("myLibrary")}</h1>

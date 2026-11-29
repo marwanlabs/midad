@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BookOpen, Highlighter, Loader2, Search } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -147,8 +148,20 @@ export function GlobalSearchDrawer({ trigger }: { trigger?: React.ReactNode }) {
                     dir={rtl ? "rtl" : "ltr"}
                     className="block rounded-xl border bg-card p-3 text-start transition-colors hover:bg-accent"
                   >
-                    <div className="text-sm font-medium">{hit.bookTitle}</div>
-                    <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-semibold">{hit.bookTitle}</span>
+                      {hit.bookAuthor && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {hit.bookAuthor}
+                        </Badge>
+                      )}
+                      {hit.chapterId && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {hit.chapterId}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-1.5 line-clamp-3 text-xs text-muted-foreground">
                       {snippet}
                     </p>
                   </Link>

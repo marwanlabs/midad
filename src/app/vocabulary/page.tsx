@@ -53,6 +53,7 @@ export default function VocabularyPage() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "learning" | "mastered">("all");
   const [sourceFilter, setSourceFilter] = useState<"all" | "auto" | "manual">("all");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "alpha">("newest");
 
   // Manual add modal
   const [addOpen, setAddOpen] = useState(false);
@@ -227,7 +228,7 @@ export default function VocabularyPage() {
         }
       />
 
-      <main className="mx-auto max-w-4xl px-4 py-6">
+      <main className="mx-auto max-w-5xl px-4 py-6 md:ps-64">
         <div className="mb-5">
           <h1 className="text-2xl font-bold tracking-tight">Vocabulary Builder</h1>
           <p className="text-sm text-muted-foreground">
@@ -268,8 +269,8 @@ export default function VocabularyPage() {
               ))}
             </div>
 
-            {/* Mastery filter */}
-            <div className="flex gap-1.5">
+            {/* Mastery & Sort */}
+            <div className="flex flex-wrap items-center gap-1.5">
               {(["all", "learning", "mastered"] as const).map((tab) => (
                 <Button
                   key={tab}
@@ -281,6 +282,16 @@ export default function VocabularyPage() {
                   {tab}
                 </Button>
               ))}
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "alpha")}
+                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+                aria-label="Sort vocabulary"
+              >
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="alpha">A → Z</option>
+              </select>
             </div>
           </div>
         </div>
@@ -299,7 +310,15 @@ export default function VocabularyPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {items.map((item) => {
+            {[...items]
+              .sort((a, b) => {
+                if (sortBy === "alpha") return a.word.localeCompare(b.word);
+                if (sortBy === "oldest") {
+                  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+                }
+                return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+              })
+              .map((item) => {
               const isManual = item.source === "manual";
               return (
                 <div

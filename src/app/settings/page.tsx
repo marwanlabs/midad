@@ -43,7 +43,7 @@ export default function SettingsPage() {
     <div className="min-h-dvh pb-20 md:pb-8">
       <AppHeader />
 
-      <main className="mx-auto max-w-2xl space-y-5 px-4 py-6">
+      <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 md:ps-64">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{t("settings")}</h1>
           <p className="text-sm text-muted-foreground">
