@@ -159,7 +159,7 @@ interface SavedPrefs {
 
 function readSavedPrefsSync(): SavedPrefs {
   const defaults: SavedPrefs = {
-    theme: "light",
+    theme: "oled",
     fontSize: DEFAULT_TYPOGRAPHY.fontSize,
     googleFont: DEFAULT_TYPOGRAPHY.googleFont,
     lineHeight: DEFAULT_TYPOGRAPHY.lineHeight,

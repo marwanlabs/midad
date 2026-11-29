@@ -44,6 +44,23 @@ interface BookItem {
   vocabularyCount: number;
 }
 
+const COVER_PALETTES = [
+  { bg: "from-emerald-950 via-emerald-900 to-teal-950", accent: "border-amber-400/35 text-amber-200/80" },
+  { bg: "from-rose-950 via-red-950 to-stone-950", accent: "border-amber-300/35 text-amber-200/80" },
+  { bg: "from-indigo-950 via-slate-900 to-zinc-950", accent: "border-sky-300/35 text-sky-200/80" },
+  { bg: "from-amber-950 via-stone-900 to-neutral-950", accent: "border-amber-400/40 text-amber-200/80" },
+  { bg: "from-purple-950 via-fuchsia-950 to-slate-950", accent: "border-pink-300/35 text-pink-200/80" },
+  { bg: "from-cyan-950 via-slate-900 to-neutral-950", accent: "border-teal-300/35 text-teal-200/80" },
+];
+
+function getCoverPalette(title: string) {
+  let hash = 0;
+  for (let i = 0; i < title.length; i++) {
+    hash = (hash * 31 + title.charCodeAt(i)) | 0;
+  }
+  return COVER_PALETTES[Math.abs(hash) % COVER_PALETTES.length];
+}
+
 export default function LibraryPage() {
   const { t } = useI18n();
   const [books, setBooks] = useState<BookItem[]>([]);
@@ -176,12 +193,44 @@ export default function LibraryPage() {
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                         />
                       ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950 p-4 text-center text-white">
-                          <BookOpen className="mb-2 h-8 w-8 opacity-60" />
-                          <span className="line-clamp-3 text-xs font-medium" dir="auto">
-                            {book.title}
-                          </span>
-                        </div>
+                        (() => {
+                          const palette = getCoverPalette(book.title);
+                          return (
+                            <div
+                              className={`relative flex h-full w-full flex-col justify-between bg-gradient-to-br ${palette.bg} p-4 text-center text-white`}
+                            >
+                              {/* Book Spine Highlight */}
+                              <div className="pointer-events-none absolute inset-y-0 start-0 w-2 bg-gradient-to-r from-white/15 to-transparent" />
+                              {/* Decorative Inner Frame */}
+                              <div
+                                className={`flex h-full w-full flex-col items-center justify-between rounded-lg border p-3.5 ${palette.accent}`}
+                              >
+                                <span className="text-[10px] tracking-[0.2em] uppercase opacity-70">
+                                  ✦
+                                </span>
+                                <div className="my-auto space-y-2">
+                                  <h4
+                                    className="line-clamp-4 font-serif text-base font-bold leading-relaxed text-white sm:text-lg"
+                                    dir="auto"
+                                  >
+                                    {book.title}
+                                  </h4>
+                                  {book.author && (
+                                    <p
+                                      className="line-clamp-2 text-[11px] opacity-80"
+                                      dir="auto"
+                                    >
+                                      {book.author}
+                                    </p>
+                                  )}
+                                </div>
+                                <span className="text-[10px] tracking-[0.2em] uppercase opacity-60">
+                                  ✦
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()
                       )}
                       <span className="absolute start-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white backdrop-blur-xs">
                         {book.language}

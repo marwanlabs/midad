@@ -64,7 +64,7 @@ function applyDomTheme(t: AppTheme) {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<AppTheme>("light");
+  const [theme, setThemeState] = useState<AppTheme>("oled");
 
   useEffect(() => {
     try {
@@ -72,9 +72,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       if (saved && APP_THEMES.some((t) => t.id === saved)) {
         setThemeState(saved);
         applyDomTheme(saved);
-      } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-        setThemeState("dark");
-        applyDomTheme("dark");
+      } else {
+        setThemeState("oled");
+        applyDomTheme("oled");
       }
     } catch {
       // ignore
