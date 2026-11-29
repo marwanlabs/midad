@@ -6,6 +6,7 @@ import {
   BookMarked,
   CheckCircle2,
   Circle,
+  GraduationCap,
   Loader2,
   Plus,
   Search,
@@ -61,6 +62,14 @@ export default function VocabularyPage() {
   const [newTranslation, setNewTranslation] = useState("");
   const [newContext, setNewContext] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Flashcard Study Mode
+  const [studyOpen, setStudyOpen] = useState(false);
+  const [studyIdx, setStudyIdx] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+
+  const studyDeck = items.filter((i) => !i.mastered);
+  const currentCard = studyDeck[studyIdx] || null;
 
   const fetchVocab = useCallback(async () => {
     setLoading(true);
@@ -165,6 +174,20 @@ export default function VocabularyPage() {
       <AppHeader
         rightSlot={
           <div className="flex items-center gap-1.5">
+            {studyDeck.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setStudyIdx(0);
+                  setRevealed(false);
+                  setStudyOpen(true);
+                }}
+              >
+                <GraduationCap className="h-4 w-4" />
+                <span className="hidden sm:inline">Study ({studyDeck.length})</span>
+              </Button>
+            )}
             <Dialog open={addOpen} onOpenChange={setAddOpen}>
               <DialogTrigger asChild>
                 <Button size="sm">
@@ -407,6 +430,87 @@ export default function VocabularyPage() {
           </div>
         )}
       </main>
+
+      {/* Flashcard Study Mode Dialog */}
+      <Dialog open={studyOpen} onOpenChange={setStudyOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <GraduationCap className="h-5 w-5 text-primary" />
+                Flashcard Study
+              </span>
+              {studyDeck.length > 0 && (
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                  {Math.min(studyIdx + 1, studyDeck.length)} / {studyDeck.length}
+                </span>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              Tap the card to reveal the definition, then mark as Mastered or continue.
+            </DialogDescription>
+          </DialogHeader>
+
+          {currentCard ? (
+            <div className="space-y-4 pt-2">
+              <button
+                type="button"
+                onClick={() => setRevealed((r) => !r)}
+                className="flex min-h-48 w-full cursor-pointer flex-col items-center justify-center rounded-2xl border bg-muted/40 p-6 text-center transition-colors hover:bg-muted/60"
+              >
+                <h3 className="font-serif text-3xl font-bold" dir="auto">
+                  {currentCard.word}
+                </h3>
+                {currentCard.contextSentence && (
+                  <p className="mt-3 text-xs italic text-muted-foreground" dir="auto">
+                    &ldquo;{currentCard.contextSentence}&rdquo;
+                  </p>
+                )}
+                {revealed ? (
+                  <div className="mt-4 w-full border-t pt-4">
+                    <p className="text-base font-medium text-primary" dir="auto">
+                      {currentCard.translation}
+                    </p>
+                  </div>
+                ) : (
+                  <span className="mt-5 text-xs text-muted-foreground">
+                    Tap to reveal meaning
+                  </span>
+                )}
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setRevealed(false);
+                    setStudyIdx((i) => (i + 1) % studyDeck.length);
+                  }}
+                >
+                  Keep Learning →
+                </Button>
+                <Button
+                  onClick={async () => {
+                    await toggleMastered(currentCard);
+                    setRevealed(false);
+                    setStudyIdx((i) =>
+                      i >= studyDeck.length - 1 ? 0 : i
+                    );
+                  }}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Mastered ✓
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="py-10 text-center">
+              <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-500" />
+              <p className="mt-2 font-medium">All words mastered!</p>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
