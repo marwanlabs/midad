@@ -35,6 +35,42 @@ export async function GET(request: NextRequest) {
 
     const dateStamp = new Date().toISOString().slice(0, 10);
 
+    if (format === "json") {
+      const backup = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        scope,
+        annotations: annotations.map((a) => ({
+          bookTitle: a.book.title,
+          bookAuthor: a.book.author,
+          cfiRange: a.cfiRange,
+          highlightedText: a.highlightedText,
+          noteContent: a.noteContent,
+          colorCode: a.colorCode,
+          createdAt: a.createdAt.toISOString(),
+        })),
+        vocabulary: vocabulary.map((v) => ({
+          bookTitle: v.book?.title || null,
+          word: v.word,
+          translation: v.translation,
+          contextSentence: v.contextSentence,
+          sourceLanguage: v.sourceLanguage,
+          targetLanguage: v.targetLanguage,
+          mastered: Boolean(v.mastered),
+          source: v.source || "auto",
+          createdAt: v.createdAt.toISOString(),
+        })),
+      };
+
+      return new NextResponse(JSON.stringify(backup, null, 2), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="maktaba-${scope}-${dateStamp}.json"`,
+        },
+      });
+    }
+
     if (format === "csv") {
       const rows: string[] = [];
       if (scope === "vocabulary") {
