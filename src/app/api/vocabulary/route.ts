@@ -5,6 +5,7 @@ export async function GET(request: NextRequest) {
   try {
     const q = (request.nextUrl.searchParams.get("q") || "").trim();
     const masteredParam = request.nextUrl.searchParams.get("mastered");
+    const sourceParam = request.nextUrl.searchParams.get("source");
     const bookId = request.nextUrl.searchParams.get("bookId");
 
     const where: Record<string, unknown> = {};
@@ -17,6 +18,9 @@ export async function GET(request: NextRequest) {
     }
     if (masteredParam === "true") where.mastered = true;
     if (masteredParam === "false") where.mastered = false;
+    if (sourceParam === "auto" || sourceParam === "manual") {
+      where.source = sourceParam;
+    }
     if (bookId) where.bookId = bookId;
 
     const items = await prisma.vocabularyBuilder.findMany({
@@ -44,6 +48,7 @@ export async function POST(request: NextRequest) {
       translation,
       sourceLanguage,
       targetLanguage,
+      source,
     } = body as {
       bookId?: string | null;
       word?: string;
@@ -51,6 +56,7 @@ export async function POST(request: NextRequest) {
       translation?: string;
       sourceLanguage?: string;
       targetLanguage?: string;
+      source?: "auto" | "manual";
     };
 
     if (!word || !translation) {
@@ -60,14 +66,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const cleanWord = word.trim().slice(0, 255);
+    const entrySource = source === "manual" ? "manual" : "auto";
+
+    // Avoid duplicate auto-saved entries for the same word in the same book
+    if (entrySource === "auto") {
+      const existing = await prisma.vocabularyBuilder.findFirst({
+        where: {
+          word: { equals: cleanWord, mode: "insensitive" },
+          bookId: bookId || null,
+          source: "auto",
+        },
+        include: { book: { select: { id: true, title: true } } },
+      });
+      if (existing) {
+        return NextResponse.json({ item: existing, deduplicated: true }, { status: 200 });
+      }
+    }
+
     const item = await prisma.vocabularyBuilder.create({
       data: {
         bookId: bookId || null,
-        word: word.trim().slice(0, 255),
+        word: cleanWord,
         contextSentence: contextSentence?.trim() || null,
         translation: translation.trim(),
         sourceLanguage: sourceLanguage || null,
         targetLanguage: targetLanguage || null,
+        source: entrySource,
       },
       include: {
         book: { select: { id: true, title: true } },

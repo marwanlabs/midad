@@ -108,9 +108,11 @@ CREATE TABLE vocabulary_builder (
     source_language VARCHAR(10),
     target_language VARCHAR(10),
     mastered BOOLEAN DEFAULT FALSE, -- Allows you to hide words you've learned
+    source VARCHAR(20) DEFAULT 'auto', -- 'auto' (reading lookup) or 'manual'
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- Indexes for quick lookups in the vocabulary builder
 CREATE INDEX idx_vocab_word ON vocabulary_builder(word);
 CREATE INDEX idx_vocab_book ON vocabulary_builder(book_id);
+CREATE INDEX idx_vocab_source ON vocabulary_builder(source);

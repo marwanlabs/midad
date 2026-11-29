@@ -76,11 +76,13 @@ model VocabularyBuilder {
   sourceLanguage  String?  @map("source_language") @db.VarChar(10)
   targetLanguage  String?  @map("target_language") @db.VarChar(10)
   mastered        Boolean? @default(false)
+  source          String?  @default("auto") @db.VarChar(20)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   book Book? @relation(fields: [bookId], references: [id], onDelete: SetNull)
 
   @@index([word], map: "idx_vocab_word")
   @@index([bookId], map: "idx_vocab_book")
+  @@index([source], map: "idx_vocab_source")
   @@map("vocabulary_builder")
 }
