@@ -22,6 +22,7 @@ $$ LANGUAGE plpgsql;
 -- 1. Books Table
 CREATE TABLE books (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id VARCHAR(255) NOT NULL DEFAULT 'local-user',
     title VARCHAR(255) NOT NULL,
     author VARCHAR(255),
     epub_file_path TEXT NOT NULL,
@@ -101,6 +102,7 @@ FOR EACH ROW EXECUTE FUNCTION trigger_set_timestamp();
 -- 5. Vocabulary Builder
 CREATE TABLE vocabulary_builder (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id VARCHAR(255) NOT NULL DEFAULT 'local-user',
     book_id UUID REFERENCES books(id) ON DELETE SET NULL,
     word VARCHAR(255) NOT NULL,
     context_sentence TEXT, -- The sentence where the word was found

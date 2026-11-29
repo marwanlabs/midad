@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import { prisma } from "@/lib/db";
+import { getCurrentUserId } from "@/lib/auth";
 
 export async function GET(
   _request: NextRequest,
@@ -8,8 +9,9 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    const book = await prisma.book.findUnique({
-      where: { id },
+    const userId = await getCurrentUserId();
+    const book = await prisma.book.findFirst({
+      where: { id, userId },
       include: {
         progress: true,
         annotations: { orderBy: { createdAt: "desc" } },
@@ -48,7 +50,8 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    const book = await prisma.book.findUnique({ where: { id } });
+    const userId = await getCurrentUserId();
+    const book = await prisma.book.findFirst({ where: { id, userId } });
     if (!book) {
       return NextResponse.json({ error: "Book not found" }, { status: 404 });
     }

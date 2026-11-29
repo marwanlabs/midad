@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getCurrentUserId } from "@/lib/auth";
 
 export async function GET() {
   try {
+    const userId = await getCurrentUserId();
     const books = await prisma.book.findMany({
+      where: { userId },
       orderBy: { updatedAt: "desc" },
       include: {
         progress: true,

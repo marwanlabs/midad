@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 import { prisma } from "@/lib/db";
+import { getCurrentUserId } from "@/lib/auth";
 import { ensureDir, getEpubStorageDir } from "@/lib/storage";
 import { parseEpubBuffer } from "@/lib/epub-parser";
 
@@ -43,9 +44,11 @@ export async function POST(request: NextRequest) {
       await fs.writeFile(coverImagePath, parsed.coverBuffer);
     }
 
-    // Insert book record
+    // Insert book record scoped to current user
+    const userId = await getCurrentUserId();
     const book = await prisma.book.create({
       data: {
+        userId,
         title: parsed.title,
         author: parsed.author,
         epubFilePath,

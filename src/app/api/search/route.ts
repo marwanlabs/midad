@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getCurrentUserId } from "@/lib/auth";
 import { normalizeArabic } from "@/lib/utils";
 
 interface BookSearchRow {
@@ -12,6 +13,7 @@ interface BookSearchRow {
 
 export async function GET(request: NextRequest) {
   try {
+    const userId = await getCurrentUserId();
     const q = (request.nextUrl.searchParams.get("q") || "").trim();
     if (!q || q.length < 2) {
       return NextResponse.json({ bookResults: [], annotationResults: [] });
@@ -42,8 +44,9 @@ export async function GET(request: NextRequest) {
           ) AS snippet
         FROM book_contents bc
         INNER JOIN books b ON b.id = bc.book_id
-        WHERE bc.search_vector @@ to_tsquery('arabic', ${tsQuery})
-           OR bc.text_content ILIKE ${"%" + normalized + "%"}
+        WHERE b.user_id = ${userId}
+          AND (bc.search_vector @@ to_tsquery('arabic', ${tsQuery})
+           OR bc.text_content ILIKE ${"%" + normalized + "%"})
         ORDER BY ts_rank(bc.search_vector, to_tsquery('arabic', ${tsQuery})) DESC
         LIMIT 30
       `;
@@ -51,6 +54,7 @@ export async function GET(request: NextRequest) {
 
     const annotationResults = await prisma.annotation.findMany({
       where: {
+        book: { userId },
         OR: [
           { highlightedText: { contains: q, mode: "insensitive" } },
           { noteContent: { contains: q, mode: "insensitive" } },

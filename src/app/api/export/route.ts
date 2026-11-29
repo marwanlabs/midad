@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getCurrentUserId } from "@/lib/auth";
 
 function escapeCsv(value: string | null | undefined): string {
   const str = (value ?? "").replace(/\r?\n/g, " ");
@@ -11,6 +12,7 @@ function escapeCsv(value: string | null | undefined): string {
 
 export async function GET(request: NextRequest) {
   try {
+    const userId = await getCurrentUserId();
     const format = (request.nextUrl.searchParams.get("format") || "markdown").toLowerCase();
     const scope = (request.nextUrl.searchParams.get("scope") || "all").toLowerCase();
 
@@ -18,12 +20,14 @@ export async function GET(request: NextRequest) {
       scope === "vocabulary"
         ? Promise.resolve([])
         : prisma.annotation.findMany({
+            where: { book: { userId } },
             include: { book: { select: { title: true, author: true } } },
             orderBy: { createdAt: "desc" },
           }),
       scope === "annotations"
         ? Promise.resolve([])
         : prisma.vocabularyBuilder.findMany({
+            where: { userId },
             include: { book: { select: { title: true } } },
             orderBy: { createdAt: "desc" },
           }),

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { SignedIn, UserButton } from "@clerk/nextjs";
 import {
   BookA,
   BookMarked,
@@ -107,6 +108,11 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
               )}
             </Button>
             {rightSlot}
+            {Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) && (
+              <SignedIn>
+                <UserButton afterSignOutUrl="/sign-in" />
+              </SignedIn>
+            )}
           </div>
         </div>
       </header>

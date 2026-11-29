@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getCurrentUserId } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   try {
+    const userId = await getCurrentUserId();
     const q = (request.nextUrl.searchParams.get("q") || "").trim();
     const masteredParam = request.nextUrl.searchParams.get("mastered");
     const sourceParam = request.nextUrl.searchParams.get("source");
     const bookId = request.nextUrl.searchParams.get("bookId");
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { userId };
     if (q) {
       where.OR = [
         { word: { contains: q, mode: "insensitive" } },
@@ -66,6 +68,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const userId = await getCurrentUserId();
     const cleanWord = word.trim().slice(0, 255);
     const entrySource = source === "manual" ? "manual" : "auto";
 
@@ -73,6 +76,7 @@ export async function POST(request: NextRequest) {
     if (entrySource === "auto") {
       const existing = await prisma.vocabularyBuilder.findFirst({
         where: {
+          userId,
           word: { equals: cleanWord, mode: "insensitive" },
           bookId: bookId || null,
           source: "auto",
@@ -86,6 +90,7 @@ export async function POST(request: NextRequest) {
 
     const item = await prisma.vocabularyBuilder.create({
       data: {
+        userId,
         bookId: bookId || null,
         word: cleanWord,
         contextSentence: contextSentence?.trim() || null,

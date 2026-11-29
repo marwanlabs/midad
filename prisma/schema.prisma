@@ -9,6 +9,7 @@ datasource db {
 
 model Book {
   id             String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId         String   @default("local-user") @map("user_id") @db.VarChar(255)
   title          String   @db.VarChar(255)
   author         String?  @db.VarChar(255)
   epubFilePath   String   @map("epub_file_path") @db.Text
@@ -69,6 +70,7 @@ model Annotation {
 
 model VocabularyBuilder {
   id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId          String   @default("local-user") @map("user_id") @db.VarChar(255)
   bookId          String?  @map("book_id") @db.Uuid
   word            String   @db.VarChar(255)
   contextSentence String?  @map("context_sentence") @db.Text
