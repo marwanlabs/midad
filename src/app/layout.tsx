@@ -3,6 +3,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { Inter, Amiri } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { PwaProvider } from "@/components/pwa-register";
+import { CommandPalette } from "@/components/command-palette";
 import { ThemeProvider } from "@/components/theme-provider";
 import { I18nProvider } from "@/lib/i18n";
 import "./globals.css";
@@ -79,6 +80,7 @@ export default function RootLayout({
           <I18nProvider>
             <PwaProvider>
               {children}
+              <CommandPalette />
               <Toaster />
             </PwaProvider>
           </I18nProvider>

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { ExportDialog } from "./export-dialog";
 import { GlobalSearchDrawer } from "./global-search-drawer";
 import { DictionaryManagerDialog } from "./dictionary-manager-dialog";
+import { openCommandPalette } from "./command-palette";
 import { useAppTheme } from "./theme-provider";
 import { usePwa } from "./pwa-register";
 import { useI18n } from "@/lib/i18n";
@@ -77,6 +78,18 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
           </nav>
 
           <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={openCommandPalette}
+              className="hidden h-8 gap-1.5 px-2.5 text-xs text-muted-foreground lg:inline-flex"
+              title="Command Palette (Ctrl+K)"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                Ctrl+K
+              </kbd>
+            </Button>
             {!isOnline && (
               <Badge variant="destructive" className="gap-1 text-[11px]">
                 <WifiOff className="h-3 w-3" />

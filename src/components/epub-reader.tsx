@@ -591,6 +591,13 @@ export function EpubReader({ bookId }: { bookId: string }) {
               isRtlBookRef.current
             );
 
+            contents.document.addEventListener("keydown", (e: KeyboardEvent) => {
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                window.dispatchEvent(new Event("maktaba-open-cmdk"));
+              }
+            });
+
             contents.document.addEventListener(
               "wheel",
               (e: WheelEvent) => {
@@ -829,7 +836,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId, initialCfiParam]);
 
-  // Keyboard navigation respecting RTL vs LTR
+  // Keyboard navigation respecting RTL vs LTR + Command Palette reader commands
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "ArrowRight") {
@@ -838,8 +845,60 @@ export function EpubReader({ bookId }: { bookId: string }) {
         turnPage(isRtlBookRef.current ? "next" : "prev");
       }
     }
+    function onReaderCmd(e: Event) {
+      const detail = (e as CustomEvent<{ cmd: string; value?: string }>).detail;
+      if (!detail) return;
+      switch (detail.cmd) {
+        case "toc":
+          setTocTab("chapters");
+          setTocOpen(true);
+          break;
+        case "highlights":
+          setTocTab("highlights");
+          setTocOpen(true);
+          break;
+        case "search":
+          setSearchOpen(true);
+          break;
+        case "typography":
+          setTypoOpen(true);
+          break;
+        case "font-inc":
+          setPrefs((p) => ({ ...p, fontSize: Math.min(220, p.fontSize + 10) }));
+          break;
+        case "font-dec":
+          setPrefs((p) => ({ ...p, fontSize: Math.max(75, p.fontSize - 10) }));
+          break;
+        case "font-reset":
+          handleResetTypography();
+          break;
+        case "flow-paginated":
+          updatePref("flow", "paginated");
+          renditionRef.current?.flow("paginated");
+          break;
+        case "flow-scrolled":
+          updatePref("flow", "scrolled-doc");
+          renditionRef.current?.flow("scrolled-doc");
+          break;
+        case "next":
+          turnPage("next");
+          break;
+        case "prev":
+          turnPage("prev");
+          break;
+        case "theme":
+          if (detail.value && detail.value in THEME_STYLES) {
+            updatePref("theme", detail.value as ReaderTheme);
+          }
+          break;
+      }
+    }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("maktaba-reader-cmd", onReaderCmd);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("maktaba-reader-cmd", onReaderCmd);
+    };
   }, [turnPage]);
 
   // Clear stale iframe text selection when closing selection drawer
