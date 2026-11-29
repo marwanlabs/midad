@@ -4,6 +4,7 @@ import { Inter, Amiri } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { PwaProvider } from "@/components/pwa-register";
 import { CommandPalette } from "@/components/command-palette";
+import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { ThemeProvider } from "@/components/theme-provider";
 import { I18nProvider } from "@/lib/i18n";
 import "./globals.css";
@@ -81,6 +82,7 @@ export default function RootLayout({
             <PwaProvider>
               {children}
               <CommandPalette />
+              <KeyboardShortcuts />
               <Toaster />
             </PwaProvider>
           </I18nProvider>

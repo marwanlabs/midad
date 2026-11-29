@@ -14,6 +14,7 @@ import {
   FileText,
   Globe,
   Highlighter,
+  Keyboard,
   Library,
   List,
   Minus,
@@ -191,7 +192,16 @@ export function CommandPalette() {
           <CommandItem onSelect={() => run(() => router.push("/settings"))}>
             <Settings className="h-4 w-4" />
             <span>Go to Settings</span>
-            <CommandShortcut>/settings</CommandShortcut>
+            <CommandShortcut>Alt+3</CommandShortcut>
+          </CommandItem>
+          <CommandItem
+            onSelect={() =>
+              run(() => window.dispatchEvent(new Event("maktaba-open-shortcuts")))
+            }
+          >
+            <Keyboard className="h-4 w-4" />
+            <span>View Keyboard Shortcuts</span>
+            <CommandShortcut>?</CommandShortcut>
           </CommandItem>
         </CommandGroup>
 

@@ -595,6 +595,28 @@ export function EpubReader({ bookId }: { bookId: string }) {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
                 e.preventDefault();
                 window.dispatchEvent(new Event("maktaba-open-cmdk"));
+                return;
+              }
+              if (e.key === "?") {
+                e.preventDefault();
+                window.dispatchEvent(new Event("maktaba-open-shortcuts"));
+                return;
+              }
+              if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+                const k = e.key.toLowerCase();
+                if (
+                  ["t", "h", "f", "/", "a", "+", "=", "-", "0", "m", " ", "arrowleft", "arrowright"].includes(
+                    k
+                  )
+                ) {
+                  e.preventDefault();
+                  window.dispatchEvent(
+                    new KeyboardEvent("keydown", {
+                      key: e.key,
+                      shiftKey: e.shiftKey,
+                    })
+                  );
+                }
               }
             });
 
@@ -880,6 +902,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
           updatePref("flow", "scrolled-doc");
           renditionRef.current?.flow("scrolled-doc");
           break;
+        case "flow-toggle": {
+          const next = prefsRef.current.flow === "paginated" ? "scrolled-doc" : "paginated";
+          updatePref("flow", next);
+          renditionRef.current?.flow(next);
+          break;
+        }
         case "next":
           turnPage("next");
           break;
