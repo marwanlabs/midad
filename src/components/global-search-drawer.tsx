@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BookOpen, Highlighter, Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useI18n } from "@/lib/i18n";
+import { isArabicText } from "@/lib/utils";
 
 interface BookHit {
   bookId: string;
@@ -34,29 +36,50 @@ interface AnnotationHit {
 }
 
 export function GlobalSearchDrawer({ trigger }: { trigger?: React.ReactNode }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [bookResults, setBookResults] = useState<BookHit[]>([]);
   const [annotationResults, setAnnotationResults] = useState<AnnotationHit[]>([]);
-  const [searched, setSearched] = useState(false);
 
-  async function handleSearch(e: React.FormEvent) {
-    e.preventDefault();
-    if (query.trim().length < 2) return;
-    setLoading(true);
-    setSearched(true);
-    try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(query.trim())}`);
-      if (res.ok) {
-        const data = await res.json();
-        setBookResults(data.bookResults || []);
-        setAnnotationResults(data.annotationResults || []);
-      }
-    } finally {
+  // Live search while typing (280ms debounce + AbortController)
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setBookResults([]);
+      setAnnotationResults([]);
       setLoading(false);
+      return;
     }
-  }
+
+    const controller = new AbortController();
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setBookResults(data.bookResults || []);
+          setAnnotationResults(data.annotationResults || []);
+        }
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          setBookResults([]);
+          setAnnotationResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 280);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
 
   return (
     <Drawer open={open} onOpenChange={setOpen}>
@@ -64,43 +87,48 @@ export function GlobalSearchDrawer({ trigger }: { trigger?: React.ReactNode }) {
         {trigger || (
           <Button variant="outline" size="sm">
             <Search className="h-4 w-4" />
-            <span className="hidden sm:inline">Search Library</span>
+            <span className="hidden sm:inline">{t("searchLibrary")}</span>
           </Button>
         )}
       </DrawerTrigger>
       <DrawerContent className="max-h-[88dvh]">
         <DrawerHeader>
-          <DrawerTitle>Global Library Search</DrawerTitle>
+          <DrawerTitle>{t("searchLibrary")}</DrawerTitle>
           <DrawerDescription>
-            Arabic tashkeel-agnostic &amp; English full-text search across all books and notes.
+            Live Arabic tashkeel-agnostic &amp; English full-text search across all books and notes.
           </DrawerDescription>
         </DrawerHeader>
 
-        <form onSubmit={handleSearch} className="flex gap-2 px-4 pb-3">
+        <div className="relative px-4 pb-3">
+          <Search className="pointer-events-none absolute start-7 top-3 h-4 w-4 text-muted-foreground" />
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search Arabic or English words..."
+            placeholder="Type to search Arabic or English..."
+            className="ps-9 pe-9"
             dir="auto"
             autoFocus
           />
-          <Button type="submit" disabled={loading || query.trim().length < 2}>
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-          </Button>
-        </form>
+          {loading && (
+            <Loader2 className="absolute end-7 top-3 h-4 w-4 animate-spin text-muted-foreground" />
+          )}
+        </div>
 
         <ScrollArea className="flex-1 px-4 pb-6">
-          {!searched && (
+          {query.trim().length < 2 && (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              Enter at least 2 characters to search across your entire library.
+              Start typing (2+ characters) for instant live results.
             </p>
           )}
 
-          {searched && !loading && bookResults.length === 0 && annotationResults.length === 0 && (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              No matches found for &ldquo;{query}&rdquo;.
-            </p>
-          )}
+          {query.trim().length >= 2 &&
+            !loading &&
+            bookResults.length === 0 &&
+            annotationResults.length === 0 && (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No matches found for &ldquo;{query}&rdquo;.
+              </p>
+            )}
 
           {bookResults.length > 0 && (
             <div className="mb-4 space-y-2">
@@ -108,22 +136,24 @@ export function GlobalSearchDrawer({ trigger }: { trigger?: React.ReactNode }) {
                 <BookOpen className="h-3.5 w-3.5" />
                 Book Passages ({bookResults.length})
               </h3>
-              {bookResults.map((hit, idx) => (
-                <Link
-                  key={`${hit.bookId}-${hit.chapterId}-${idx}`}
-                  href={`/read/${hit.bookId}`}
-                  onClick={() => setOpen(false)}
-                  className="block rounded-xl border bg-card p-3 transition-colors hover:bg-accent"
-                >
-                  <div className="text-sm font-medium">{hit.bookTitle}</div>
-                  <p
-                    className="mt-1 line-clamp-3 text-xs text-muted-foreground"
-                    dir="auto"
+              {bookResults.map((hit, idx) => {
+                const snippet = hit.snippet.replace(/<<|>>/g, "");
+                const rtl = isArabicText(snippet);
+                return (
+                  <Link
+                    key={`${hit.bookId}-${hit.chapterId}-${idx}`}
+                    href={`/read/${hit.bookId}`}
+                    onClick={() => setOpen(false)}
+                    dir={rtl ? "rtl" : "ltr"}
+                    className="block rounded-xl border bg-card p-3 text-start transition-colors hover:bg-accent"
                   >
-                    {hit.snippet.replace(/<<|>>/g, "")}
-                  </p>
-                </Link>
-              ))}
+                    <div className="text-sm font-medium">{hit.bookTitle}</div>
+                    <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">
+                      {snippet}
+                    </p>
+                  </Link>
+                );
+              })}
             </div>
           )}
 
@@ -133,26 +163,28 @@ export function GlobalSearchDrawer({ trigger }: { trigger?: React.ReactNode }) {
                 <Highlighter className="h-3.5 w-3.5" />
                 Highlights &amp; Notes ({annotationResults.length})
               </h3>
-              {annotationResults.map((ann) => (
-                <Link
-                  key={ann.id}
-                  href={`/read/${ann.bookId}?cfi=${encodeURIComponent(ann.cfiRange)}`}
-                  onClick={() => setOpen(false)}
-                  className="block rounded-xl border bg-card p-3 transition-colors hover:bg-accent"
-                >
-                  <div className="text-xs font-medium text-muted-foreground">
-                    {ann.bookTitle}
-                  </div>
-                  <p className="mt-1 text-sm" dir="auto">
-                    &ldquo;{ann.highlightedText}&rdquo;
-                  </p>
-                  {ann.noteContent && (
-                    <p className="mt-1 text-xs text-primary" dir="auto">
-                      Note: {ann.noteContent}
-                    </p>
-                  )}
-                </Link>
-              ))}
+              {annotationResults.map((ann) => {
+                const rtl = isArabicText(ann.highlightedText);
+                return (
+                  <Link
+                    key={ann.id}
+                    href={`/read/${ann.bookId}?cfi=${encodeURIComponent(ann.cfiRange)}`}
+                    onClick={() => setOpen(false)}
+                    dir={rtl ? "rtl" : "ltr"}
+                    className="block rounded-xl border bg-card p-3 text-start transition-colors hover:bg-accent"
+                  >
+                    <div className="text-xs font-medium text-muted-foreground">
+                      {ann.bookTitle}
+                    </div>
+                    <p className="mt-1 text-sm">&ldquo;{ann.highlightedText}&rdquo;</p>
+                    {ann.noteContent && (
+                      <p className="mt-1 text-xs text-primary">
+                        Note: {ann.noteContent}
+                      </p>
+                    )}
+                  </Link>
+                );
+              })}
             </div>
           )}
         </ScrollArea>

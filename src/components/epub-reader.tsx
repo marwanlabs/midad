@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import ePub, { type Book, type NavItem, type Rendition } from "epubjs";
@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -35,6 +36,9 @@ import {
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Slider } from "@/components/ui/slider";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DictionaryManagerDialog } from "@/components/dictionary-manager-dialog";
 import {
   cacheWordInIndexedDB,
@@ -69,16 +73,22 @@ interface LocalSearchHit {
   excerpt: string;
 }
 
+interface GoogleFontItem {
+  family: string;
+  category: string;
+  subsets: string[];
+}
+
 const THEME_STYLES: Record<
   ReaderTheme,
-  { label: string; bg: string; fg: string; surface: string; border: string }
+  { label: string; bg: string; fg: string; surface: string; border: string; isDark: boolean }
 > = {
-  light: { label: "Light", bg: "#FFFFFF", fg: "#1A1A1A", surface: "#F8FAFC", border: "#E2E8F0" },
-  cream: { label: "Cream", bg: "#FDFBF7", fg: "#2C2824", surface: "#F5F0E6", border: "#E5DEC9" },
-  sepia: { label: "Sepia", bg: "#F4ECD8", fg: "#3B2F2F", surface: "#EAE0C8", border: "#D8CBB0" },
-  slate: { label: "Slate", bg: "#1E293B", fg: "#E2E8F0", surface: "#0F172A", border: "#334155" },
-  dark: { label: "Dark", bg: "#121212", fg: "#E5E5E5", surface: "#1E1E1E", border: "#2E2E2E" },
-  oled: { label: "OLED", bg: "#000000", fg: "#D4D4D4", surface: "#0A0A0A", border: "#222222" },
+  light: { label: "Light", bg: "#FFFFFF", fg: "#1A1A1A", surface: "#F8FAFC", border: "#E2E8F0", isDark: false },
+  cream: { label: "Cream", bg: "#FDFBF7", fg: "#2C2824", surface: "#F5F0E6", border: "#E5DEC9", isDark: false },
+  sepia: { label: "Sepia", bg: "#F4ECD8", fg: "#3B2F2F", surface: "#EAE0C8", border: "#D8CBB0", isDark: false },
+  slate: { label: "Slate", bg: "#1E293B", fg: "#E2E8F0", surface: "#0F172A", border: "#334155", isDark: true },
+  dark: { label: "Dark", bg: "#121212", fg: "#E5E5E5", surface: "#1E1E1E", border: "#2E2E2E", isDark: true },
+  oled: { label: "OLED", bg: "#000000", fg: "#D4D4D4", surface: "#0A0A0A", border: "#222222", isDark: true },
 };
 
 const HIGHLIGHT_COLORS: Record<string, string> = {
@@ -88,65 +98,46 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
   pink: "rgba(249, 168, 212, 0.45)",
 };
 
-const GOOGLE_FONTS = [
-  // Arabic-optimized Google Fonts
-  "Amiri",
-  "Amiri Quran",
-  "Aref Ruqaa",
-  "Almarai",
-  "Alexandria",
-  "Baloo Bhaijaan 2",
-  "Cairo",
-  "Changa",
-  "El Messiri",
-  "Harmattan",
-  "IBM Plex Sans Arabic",
-  "Kufam",
-  "Lalezar",
-  "Lateef",
-  "Lemonada",
-  "Mada",
-  "Markazi Text",
-  "Mirza",
-  "Noto Kufi Arabic",
-  "Noto Naskh Arabic",
-  "Noto Sans Arabic",
-  "Qahiri",
-  "Rakkas",
-  "Readex Pro",
-  "Reem Kufi",
-  "Rubik",
-  "Scheherazade New",
-  "Tajawal",
-  "Vazirmatn",
-  // English / Latin Google Fonts
-  "Bitter",
-  "Crimson Pro",
-  "DM Sans",
-  "EB Garamond",
-  "Fira Sans",
-  "Inter",
-  "Lato",
-  "Libre Baskerville",
-  "Literata",
-  "Lora",
-  "Merriweather",
-  "Montserrat",
-  "Newsreader",
-  "Nunito",
-  "Open Sans",
-  "Playfair Display",
-  "Plus Jakarta Sans",
-  "PT Serif",
-  "Roboto",
-  "Roboto Slab",
-  "Source Sans 3",
-  "Source Serif 4",
-  "Spectral",
-  "Work Sans",
-];
-
 const PREFS_KEY = "maktaba-reader-prefs";
+
+interface SavedPrefs {
+  theme: ReaderTheme;
+  fontSize: number;
+  googleFont: string;
+  lineHeight: number;
+  wordSpacing: number;
+  letterSpacing: number;
+  margin: number;
+}
+
+function readSavedPrefsSync(): SavedPrefs {
+  const defaults: SavedPrefs = {
+    theme: "light",
+    fontSize: DEFAULT_TYPOGRAPHY.fontSize,
+    googleFont: DEFAULT_TYPOGRAPHY.googleFont,
+    lineHeight: DEFAULT_TYPOGRAPHY.lineHeight,
+    wordSpacing: DEFAULT_TYPOGRAPHY.wordSpacing,
+    letterSpacing: DEFAULT_TYPOGRAPHY.letterSpacing,
+    margin: DEFAULT_TYPOGRAPHY.margin,
+  };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return defaults;
+    const p = JSON.parse(raw);
+    return {
+      theme: p.theme && p.theme in THEME_STYLES ? p.theme : defaults.theme,
+      fontSize: typeof p.fontSize === "number" ? p.fontSize : defaults.fontSize,
+      googleFont: typeof p.googleFont === "string" && p.googleFont ? p.googleFont : defaults.googleFont,
+      lineHeight: typeof p.lineHeight === "number" ? p.lineHeight : defaults.lineHeight,
+      wordSpacing: typeof p.wordSpacing === "number" ? p.wordSpacing : defaults.wordSpacing,
+      letterSpacing: typeof p.letterSpacing === "number" ? p.letterSpacing : defaults.letterSpacing,
+      margin: typeof p.margin === "number" ? p.margin : defaults.margin,
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 function injectGoogleFontLink(doc: Document | null | undefined, fontName: string) {
   if (!doc || !fontName) return;
@@ -161,6 +152,58 @@ function injectGoogleFontLink(doc: Document | null | undefined, fontName: string
   doc.head.appendChild(link);
 }
 
+/**
+ * Injects deep theme, typography, selection, and RTL styles directly into an EPUB iframe document
+ * so there is ZERO white flash and selected text never turns white-on-white.
+ */
+function injectEpubDocumentStyles(
+  doc: Document | null | undefined,
+  prefs: SavedPrefs,
+  isRtlBook: boolean
+) {
+  if (!doc) return;
+  const colors = THEME_STYLES[prefs.theme];
+  injectGoogleFontLink(doc, prefs.googleFont);
+
+  if (isRtlBook) {
+    doc.documentElement.setAttribute("dir", "rtl");
+    doc.body?.setAttribute("dir", "rtl");
+  }
+
+  let styleEl = doc.getElementById("maktaba-theme-style") as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = doc.createElement("style");
+    styleEl.id = "maktaba-theme-style";
+    doc.head.appendChild(styleEl);
+  }
+
+  styleEl.textContent = `
+    html, body {
+      background-color: ${colors.bg} !important;
+      color: ${colors.fg} !important;
+      font-family: "${prefs.googleFont}", Georgia, serif !important;
+      font-size: ${prefs.fontSize}% !important;
+      line-height: ${prefs.lineHeight} !important;
+      word-spacing: ${prefs.wordSpacing}px !important;
+      letter-spacing: ${prefs.letterSpacing}px !important;
+      padding-left: ${prefs.margin}px !important;
+      padding-right: ${prefs.margin}px !important;
+      ${isRtlBook ? "direction: rtl !important; text-align: right !important;" : ""}
+    }
+    body * {
+      background-color: transparent !important;
+      color: inherit !important;
+    }
+    a, a:link, a:visited {
+      color: ${colors.isDark ? "#60a5fa" : "#2563eb"} !important;
+    }
+    ::selection {
+      background: ${colors.isDark ? "rgba(96, 165, 250, 0.35)" : "rgba(37, 99, 235, 0.22)"} !important;
+      color: ${colors.fg} !important;
+    }
+  `;
+}
+
 export function EpubReader({ bookId }: { bookId: string }) {
   const { t } = useI18n();
   const searchParams = useSearchParams();
@@ -171,27 +214,24 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const renditionRef = useRef<Rendition | null>(null);
   const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartXRef = useRef<number | null>(null);
-  const prefsLoadedRef = useRef(false);
   const annotationsRef = useRef<AnnotationRecord[]>([]);
   const currentCfiRef = useRef<string | null>(null);
+  const isRtlBookRef = useRef(false);
+  const searchReqIdRef = useRef(0);
+
+  // Initialize synchronously from localStorage to prevent white flash on refresh
+  const [prefs, setPrefs] = useState<SavedPrefs>(() => readSavedPrefsSync());
+  const prefsRef = useRef<SavedPrefs>(prefs);
 
   const [meta, setMeta] = useState<BookMeta | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [isRtlBook, setIsRtlBook] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
+  const [pageAnim, setPageAnim] = useState<"left" | "right" | null>(null);
   const [showHud, setShowHud] = useState(true);
   const [toc, setToc] = useState<NavItem[]>([]);
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
   const [progressPct, setProgressPct] = useState(0);
   const [currentLabel, setCurrentLabel] = useState("");
-
-  // Advanced Typography & Theme settings
-  const [theme, setTheme] = useState<ReaderTheme>("light");
-  const [fontSize, setFontSize] = useState(DEFAULT_TYPOGRAPHY.fontSize);
-  const [googleFont, setGoogleFont] = useState(DEFAULT_TYPOGRAPHY.googleFont);
-  const [fontSearch, setFontSearch] = useState("");
-  const [lineHeight, setLineHeight] = useState(DEFAULT_TYPOGRAPHY.lineHeight);
-  const [wordSpacing, setWordSpacing] = useState(DEFAULT_TYPOGRAPHY.wordSpacing);
-  const [letterSpacing, setLetterSpacing] = useState(DEFAULT_TYPOGRAPHY.letterSpacing);
-  const [margin, setMargin] = useState(DEFAULT_TYPOGRAPHY.margin);
 
   // Drawers
   const [tocOpen, setTocOpen] = useState(false);
@@ -200,12 +240,19 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectionOpen, setSelectionOpen] = useState(false);
 
-  // Local search
+  // Full Google Fonts Catalog
+  const [fontSearch, setFontSearch] = useState("");
+  const [fontSubset, setFontSubset] = useState<"all" | "arabic" | "latin">("all");
+  const [fontCatalog, setFontCatalog] = useState<GoogleFontItem[]>([]);
+  const [fontsLoading, setFontsLoading] = useState(false);
+  const [totalFontsCount, setTotalFontsCount] = useState<number>(0);
+
+  // Local Live Search
   const [localQuery, setLocalQuery] = useState("");
   const [localSearching, setLocalSearching] = useState(false);
   const [localResults, setLocalResults] = useState<LocalSearchHit[]>([]);
 
-  // Text selection / Multi-Dictionary / Online Translation / Auto-Save / Highlight
+  // Selection / Multi-Dictionary / Online Translation / Auto-Save / Highlight
   const [selectedText, setSelectedText] = useState("");
   const [selectedCfi, setSelectedCfi] = useState("");
   const [dictResults, setDictResults] = useState<CachedDictEntry[]>([]);
@@ -217,50 +264,74 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [noteInput, setNoteInput] = useState("");
   const [highlightColor, setHighlightColor] = useState<string>("yellow");
 
-  const filteredFonts = useMemo(() => {
-    const q = fontSearch.trim().toLowerCase();
-    if (!q) return GOOGLE_FONTS;
-    return GOOGLE_FONTS.filter((f) => f.toLowerCase().includes(q));
-  }, [fontSearch]);
+  useEffect(() => {
+    prefsRef.current = prefs;
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore
+    }
+  }, [prefs]);
 
   useEffect(() => {
     annotationsRef.current = annotations;
   }, [annotations]);
 
-  // 1. Load saved reader preferences once on mount
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(PREFS_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.theme && parsed.theme in THEME_STYLES) setTheme(parsed.theme);
-        if (typeof parsed.fontSize === "number") setFontSize(parsed.fontSize);
-        if (typeof parsed.googleFont === "string" && parsed.googleFont) {
-          setGoogleFont(parsed.googleFont);
+    isRtlBookRef.current = isRtlBook;
+  }, [isRtlBook]);
+
+  // Live Google Fonts catalog search
+  useEffect(() => {
+    if (!typoOpen) return;
+    const controller = new AbortController();
+    setFontsLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({
+          q: fontSearch.trim(),
+          subset: fontSubset,
+          limit: "60",
+        });
+        const res = await fetch(`/api/fonts?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setFontCatalog(data.fonts || []);
+          setTotalFontsCount(data.totalCatalog || 0);
         }
-        if (typeof parsed.lineHeight === "number") setLineHeight(parsed.lineHeight);
-        if (typeof parsed.wordSpacing === "number") setWordSpacing(parsed.wordSpacing);
-        if (typeof parsed.letterSpacing === "number") setLetterSpacing(parsed.letterSpacing);
-        if (typeof parsed.margin === "number") setMargin(parsed.margin);
+      } catch {
+        // ignore abort
+      } finally {
+        if (!controller.signal.aborted) setFontsLoading(false);
       }
-    } catch {
-      // ignore
-    } finally {
-      prefsLoadedRef.current = true;
-    }
-  }, []);
+    }, 200);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [typoOpen, fontSearch, fontSubset]);
+
+  function updatePref<K extends keyof SavedPrefs>(key: K, value: SavedPrefs[K]) {
+    setPrefs((prev) => ({ ...prev, [key]: value }));
+  }
 
   function handleResetTypography() {
-    setFontSize(DEFAULT_TYPOGRAPHY.fontSize);
-    setGoogleFont(DEFAULT_TYPOGRAPHY.googleFont);
-    setLineHeight(DEFAULT_TYPOGRAPHY.lineHeight);
-    setWordSpacing(DEFAULT_TYPOGRAPHY.wordSpacing);
-    setLetterSpacing(DEFAULT_TYPOGRAPHY.letterSpacing);
-    setMargin(DEFAULT_TYPOGRAPHY.margin);
+    setPrefs((prev) => ({
+      ...prev,
+      fontSize: DEFAULT_TYPOGRAPHY.fontSize,
+      googleFont: DEFAULT_TYPOGRAPHY.googleFont,
+      lineHeight: DEFAULT_TYPOGRAPHY.lineHeight,
+      wordSpacing: DEFAULT_TYPOGRAPHY.wordSpacing,
+      letterSpacing: DEFAULT_TYPOGRAPHY.letterSpacing,
+      margin: DEFAULT_TYPOGRAPHY.margin,
+    }));
     toast.success("Typography reset to default");
   }
 
-  // Re-apply all highlights cleanly so they never drift off words after font/layout changes
+  // Re-apply highlights cleanly after font/layout changes
   const reapplyHighlights = useCallback((rendition: Rendition) => {
     for (const ann of annotationsRef.current) {
       const fill = HIGHLIGHT_COLORS[ann.colorCode || "yellow"] || HIGHLIGHT_COLORS.yellow;
@@ -283,86 +354,55 @@ export function EpubReader({ bookId }: { bookId: string }) {
     }
   }, []);
 
-  // Apply typography, Google Font, spacing, and theme to EPUB.js rendition
-  const applyRenditionStyles = useCallback(
-    (rendition: Rendition, shouldReflowHighlights = true) => {
-      const colors = THEME_STYLES[theme];
+  // Apply styles to all active EPUB iframes whenever prefs change
+  useEffect(() => {
+    const rendition = renditionRef.current;
+    if (!rendition) return;
 
-      injectGoogleFontLink(document, googleFont);
+    injectGoogleFontLink(document, prefs.googleFont);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const contentsList = (rendition.getContents() as any) || [];
+      const arr = Array.isArray(contentsList) ? contentsList : [contentsList];
+      for (const c of arr) {
+        injectEpubDocumentStyles(c?.document, prefs, isRtlBookRef.current);
+      }
+    } catch {
+      // ignore
+    }
+
+    const timer = setTimeout(() => {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const contentsList = (rendition.getContents() as any) || [];
-        const arr = Array.isArray(contentsList) ? contentsList : [contentsList];
-        for (const c of arr) {
-          injectGoogleFontLink(c?.document, googleFont);
+        const cfi = currentCfiRef.current;
+        if (cfi) {
+          rendition.display(cfi).then(() => reapplyHighlights(rendition)).catch(() => {});
+        } else {
+          reapplyHighlights(rendition);
         }
       } catch {
         // ignore
       }
+    }, 80);
 
-      rendition.themes.default({
-        body: {
-          background: `${colors.bg} !important`,
-          color: `${colors.fg} !important`,
-          "font-family": `"${googleFont}", Georgia, serif !important`,
-          "font-size": `${fontSize}% !important`,
-          "line-height": `${lineHeight} !important`,
-          "word-spacing": `${wordSpacing}px !important`,
-          "letter-spacing": `${letterSpacing}px !important`,
-          padding: `0 ${margin}px !important`,
-        },
-        "a, a:link, a:visited": {
-          color:
-            theme === "dark" || theme === "oled" || theme === "slate"
-              ? "#60a5fa !important"
-              : "#2563eb !important",
-        },
-      });
+    return () => clearTimeout(timer);
+  }, [prefs, reapplyHighlights]);
 
-      if (prefsLoadedRef.current) {
-        try {
-          localStorage.setItem(
-            PREFS_KEY,
-            JSON.stringify({
-              theme,
-              fontSize,
-              googleFont,
-              lineHeight,
-              wordSpacing,
-              letterSpacing,
-              margin,
-            })
-          );
-        } catch {
-          // ignore
-        }
-      }
+  // Smooth animated page turn respecting RTL vs LTR
+  const turnPage = useCallback((direction: "next" | "prev") => {
+    const rendition = renditionRef.current;
+    if (!rendition) return;
 
-      if (shouldReflowHighlights) {
-        requestAnimationFrame(() => {
-          setTimeout(() => {
-            try {
-              const cfi = currentCfiRef.current;
-              if (cfi) {
-                rendition.display(cfi).then(() => reapplyHighlights(rendition)).catch(() => {});
-              } else {
-                reapplyHighlights(rendition);
-              }
-            } catch {
-              // ignore
-            }
-          }, 80);
-        });
-      }
-    },
-    [theme, fontSize, googleFont, lineHeight, wordSpacing, letterSpacing, margin, reapplyHighlights]
-  );
+    const rtl = isRtlBookRef.current;
+    // Visual slide direction
+    const slideDir: "left" | "right" =
+      direction === "next" ? (rtl ? "right" : "left") : rtl ? "left" : "right";
 
-  useEffect(() => {
-    if (renditionRef.current) {
-      applyRenditionStyles(renditionRef.current, true);
-    }
-  }, [applyRenditionStyles]);
+    setPageAnim(slideDir);
+    if (direction === "next") rendition.next();
+    else rendition.prev();
+
+    setTimeout(() => setPageAnim(null), 190);
+  }, []);
 
   // Debounced progress sync to PostgreSQL + immediate localStorage CFI backup
   const syncProgress = useCallback(
@@ -400,6 +440,11 @@ export function EpubReader({ bookId }: { bookId: string }) {
         const data = (await res.json()) as { book: BookMeta };
         if (!mounted) return;
 
+        const rtl =
+          data.book.language === "ar" || isArabicText(data.book.title || "");
+        setIsRtlBook(rtl);
+        isRtlBookRef.current = rtl;
+
         setMeta(data.book);
         setAnnotations(data.book.annotations || []);
         annotationsRef.current = data.book.annotations || [];
@@ -420,20 +465,14 @@ export function EpubReader({ bookId }: { bookId: string }) {
           height: "100%",
           flow: "paginated",
           spread: "none",
+          defaultDirection: rtl ? "rtl" : "ltr",
         });
         renditionRef.current = rendition;
 
+        // Inject dark/theme CSS & Google Font BEFORE chapter paints (zero white flash)
         rendition.hooks.content.register((contents: { document: Document }) => {
-          try {
-            const saved = localStorage.getItem(PREFS_KEY);
-            const activeFont = saved ? JSON.parse(saved).googleFont || "Amiri" : "Amiri";
-            injectGoogleFontLink(contents.document, activeFont);
-          } catch {
-            injectGoogleFontLink(contents.document, "Amiri");
-          }
+          injectEpubDocumentStyles(contents.document, prefsRef.current, isRtlBookRef.current);
         });
-
-        applyRenditionStyles(rendition, false);
 
         let localSavedCfi: string | null = null;
         try {
@@ -477,7 +516,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
           }
         );
 
-        // Text selection -> Offline multi-dict + Online live dict (auto-cached) + Google Translate + Auto-save
+        // Text selection -> Offline multi-dict + Live dict (auto-cached) + Google Translate + Auto-save
         rendition.on(
           "selected",
           async (cfiRange: string, contents: { window: Window }) => {
@@ -496,12 +535,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
             const firstWord = text.split(/\s+/)[0] || text;
             const wordLang: "ar" | "en" = isArabicText(text) ? "ar" : "en";
 
-            // 1. Check local IndexedDB across ALL installed dictionaries
             setDictLoading(true);
             let localMatches = await lookupWordOfflineAll(firstWord);
             setDictResults(localMatches);
 
-            // 2. If online and no local dictionary hit, query live dictionary API & auto-cache it offline
             if (
               localMatches.length === 0 &&
               typeof navigator !== "undefined" &&
@@ -540,7 +577,6 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
             let resolvedMeaning = localMatches[0]?.definition || "";
 
-            // 3. Kindle-style online Google Translate
             if (typeof navigator !== "undefined" && navigator.onLine) {
               setTranslating(true);
               try {
@@ -563,7 +599,6 @@ export function EpubReader({ bookId }: { bookId: string }) {
               }
             }
 
-            // 4. Auto-save to Vocabulary Builder respecting /settings preferences
             const appSettings = loadAppSettings();
             const shouldAutoSave =
               appSettings.autoSaveVocab &&
@@ -596,6 +631,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
           }
         );
 
+        // Touch swipe inside iframe respecting RTL vs LTR
         rendition.on("touchstart", (e: TouchEvent) => {
           touchStartXRef.current = e.changedTouches[0]?.screenX ?? null;
         });
@@ -605,19 +641,20 @@ export function EpubReader({ bookId }: { bookId: string }) {
           if (startX !== null && endX !== null) {
             const diff = startX - endX;
             if (Math.abs(diff) > 45) {
-              if (diff > 0) rendition.next();
-              else rendition.prev();
+              // In RTL: swipe left-to-right (diff < 0) goes NEXT; in LTR: swipe right-to-left (diff > 0) goes NEXT
+              const goNext = isRtlBookRef.current ? diff < 0 : diff > 0;
+              turnPage(goNext ? "next" : "prev");
             }
           }
           touchStartXRef.current = null;
         });
 
-        if (mounted) setLoading(false);
+        if (mounted) setViewerReady(true);
       } catch (err) {
         console.error(err);
         if (mounted) {
           toast.error("Failed to open EPUB");
-          setLoading(false);
+          setViewerReady(true);
         }
       }
     }
@@ -632,14 +669,89 @@ export function EpubReader({ bookId }: { bookId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId, initialCfiParam]);
 
+  // Keyboard navigation respecting RTL vs LTR
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "ArrowRight") renditionRef.current?.next();
-      if (e.key === "ArrowLeft") renditionRef.current?.prev();
+      if (e.key === "ArrowRight") {
+        turnPage(isRtlBookRef.current ? "prev" : "next");
+      } else if (e.key === "ArrowLeft") {
+        turnPage(isRtlBookRef.current ? "next" : "prev");
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [turnPage]);
+
+  // Clear stale iframe text selection when closing selection drawer
+  function handleSelectionDrawerChange(open: boolean) {
+    setSelectionOpen(open);
+    if (!open && renditionRef.current) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const contentsList = (renditionRef.current.getContents() as any) || [];
+        const arr = Array.isArray(contentsList) ? contentsList : [contentsList];
+        for (const c of arr) {
+          c?.window?.getSelection()?.removeAllRanges();
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // Live In-Book Search while typing (350ms debounce + cancellation)
+  useEffect(() => {
+    const book = bookRef.current;
+    const q = localQuery.trim();
+    if (!searchOpen || !book || q.length < 2) {
+      setLocalResults([]);
+      setLocalSearching(false);
+      return;
+    }
+
+    const reqId = ++searchReqIdRef.current;
+    setLocalSearching(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const normalizedQ = normalizeArabic(q).toLowerCase();
+        const hits: LocalSearchHit[] = [];
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const spineItems = (book.spine as any)?.spineItems || [];
+
+        for (const item of spineItems) {
+          if (reqId !== searchReqIdRef.current) return;
+          await item.load(book.load.bind(book));
+          const nativeResults = await item.find(q);
+          for (const r of nativeResults) {
+            hits.push({ cfi: r.cfi, excerpt: r.excerpt });
+          }
+          if (nativeResults.length === 0 && isArabicText(q) && item.document?.body) {
+            const bodyText = item.document.body.textContent || "";
+            const normBody = normalizeArabic(bodyText).toLowerCase();
+            const idx = normBody.indexOf(normalizedQ);
+            if (idx !== -1) {
+              const snippet = bodyText.slice(Math.max(0, idx - 40), idx + 80).trim();
+              hits.push({ cfi: item.href, excerpt: snippet });
+            }
+          }
+          item.unload();
+          if (hits.length >= 40) break;
+        }
+        if (reqId === searchReqIdRef.current) {
+          setLocalResults(hits);
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (reqId === searchReqIdRef.current) {
+          setLocalSearching(false);
+        }
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [localQuery, searchOpen]);
 
   async function handleRemoveAutoSaved() {
     if (!autoSavedId) return;
@@ -650,46 +762,6 @@ export function EpubReader({ bookId }: { bookId: string }) {
       toast.success("Removed from Vocabulary Builder");
     } catch {
       toast.error("Could not remove word");
-    }
-  }
-
-  async function handleLocalSearch(e: React.FormEvent) {
-    e.preventDefault();
-    const book = bookRef.current;
-    const q = localQuery.trim();
-    if (!book || q.length < 2) return;
-
-    setLocalSearching(true);
-    setLocalResults([]);
-    try {
-      const normalizedQ = normalizeArabic(q).toLowerCase();
-      const hits: LocalSearchHit[] = [];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const spineItems = (book.spine as any)?.spineItems || [];
-
-      for (const item of spineItems) {
-        await item.load(book.load.bind(book));
-        const nativeResults = await item.find(q);
-        for (const r of nativeResults) {
-          hits.push({ cfi: r.cfi, excerpt: r.excerpt });
-        }
-        if (nativeResults.length === 0 && isArabicText(q) && item.document?.body) {
-          const bodyText = item.document.body.textContent || "";
-          const normBody = normalizeArabic(bodyText).toLowerCase();
-          const idx = normBody.indexOf(normalizedQ);
-          if (idx !== -1) {
-            const snippet = bodyText.slice(Math.max(0, idx - 40), idx + 80).trim();
-            hits.push({ cfi: item.href, excerpt: snippet });
-          }
-        }
-        item.unload();
-        if (hits.length >= 40) break;
-      }
-      setLocalResults(hits);
-    } catch {
-      toast.error("Local search failed");
-    } finally {
-      setLocalSearching(false);
     }
   }
 
@@ -717,7 +789,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
       });
       if (!res.ok) throw new Error();
       toast.success("Saved to Vocabulary Builder (Manual)");
-      setSelectionOpen(false);
+      handleSelectionDrawerChange(false);
     } catch {
       toast.error("Failed to save vocabulary");
     }
@@ -751,7 +823,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
       );
 
       toast.success("Highlight saved");
-      setSelectionOpen(false);
+      handleSelectionDrawerChange(false);
     } catch {
       toast.error("Failed to save highlight");
     }
@@ -769,7 +841,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
     }
   }
 
-  const colors = THEME_STYLES[theme];
+  const colors = THEME_STYLES[prefs.theme];
 
   return (
     <div
@@ -792,6 +864,11 @@ export function EpubReader({ bookId }: { bookId: string }) {
           <h1 className="truncate text-sm font-semibold" dir="auto">
             {meta?.title || "Loading..."}
           </h1>
+          {isRtlBook && (
+            <Badge variant="secondary" className="ms-1 hidden text-[10px] sm:inline-flex">
+              RTL
+            </Badge>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -822,27 +899,45 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </div>
       </header>
 
-      {/* Main EPUB.js Canvas */}
-      <div className="relative flex-1 pt-14 pb-12">
-        {loading && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center">
+      {/* Main EPUB.js Canvas with Zero-Flash Fade-In & Swipe Page-Turn Animation */}
+      <div
+        className="relative flex-1 pt-14 pb-12"
+        style={{ backgroundColor: colors.bg }}
+      >
+        {!viewerReady && (
+          <div
+            className="absolute inset-0 z-10 flex items-center justify-center"
+            style={{ backgroundColor: colors.bg }}
+          >
             <Loader2 className="h-8 w-8 animate-spin opacity-60" />
           </div>
         )}
-        <div ref={viewerRef} className="h-full w-full" />
+        <div
+          ref={viewerRef}
+          className={`h-full w-full transition-all duration-200 ease-out ${
+            viewerReady ? "opacity-100" : "opacity-0"
+          } ${
+            pageAnim === "left"
+              ? "-translate-x-5 opacity-75"
+              : pageAnim === "right"
+                ? "translate-x-5 opacity-75"
+                : "translate-x-0"
+          }`}
+        />
 
+        {/* Edge Tap Zones respecting RTL vs LTR */}
         <button
           type="button"
-          aria-label="Previous page"
-          onClick={() => renditionRef.current?.prev()}
+          aria-label={isRtlBook ? "Next page" : "Previous page"}
+          onClick={() => turnPage(isRtlBook ? "next" : "prev")}
           className="fixed left-0 top-16 bottom-14 z-10 flex w-10 items-center justify-center opacity-0 transition-opacity hover:opacity-60"
         >
           <ChevronLeft className="h-6 w-6" />
         </button>
         <button
           type="button"
-          aria-label="Next page"
-          onClick={() => renditionRef.current?.next()}
+          aria-label={isRtlBook ? "Previous page" : "Next page"}
+          onClick={() => turnPage(isRtlBook ? "prev" : "next")}
           className="fixed right-0 top-16 bottom-14 z-10 flex w-10 items-center justify-center opacity-0 transition-opacity hover:opacity-60"
         >
           <ChevronRight className="h-6 w-6" />
@@ -866,12 +961,13 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </button>
         <div className="flex items-center gap-3">
           <span className="font-medium tabular-nums">{progressPct}%</span>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1" dir="ltr">
             <Button
               variant="ghost"
               size="icon"
               className="h-8 w-8"
-              onClick={() => renditionRef.current?.prev()}
+              onClick={() => turnPage(isRtlBook ? "next" : "prev")}
+              title={isRtlBook ? "Next page" : "Previous page"}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -879,7 +975,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
               variant="ghost"
               size="icon"
               className="h-8 w-8"
-              onClick={() => renditionRef.current?.next()}
+              onClick={() => turnPage(isRtlBook ? "prev" : "next")}
+              title={isRtlBook ? "Previous page" : "Next page"}
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
@@ -887,34 +984,32 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </div>
       </footer>
 
-      {/* TOC & Highlights Drawer (Full RTL support) */}
+      {/* TOC & Highlights Drawer (Full RTL + shadcn Tabs) */}
       <Drawer open={tocOpen} onOpenChange={setTocOpen}>
         <DrawerContent>
           <DrawerHeader>
             <DrawerTitle>{t("contentsHighlights")}</DrawerTitle>
-            <div className="mt-2 flex gap-2">
-              <Button
-                size="sm"
-                variant={tocTab === "chapters" ? "default" : "outline"}
-                onClick={() => setTocTab("chapters")}
-              >
-                {t("chapters")} ({toc.length})
-              </Button>
-              <Button
-                size="sm"
-                variant={tocTab === "highlights" ? "default" : "outline"}
-                onClick={() => setTocTab("highlights")}
-              >
-                {t("highlights")} ({annotations.length})
-              </Button>
-            </div>
+            <Tabs
+              value={tocTab}
+              onValueChange={(v) => setTocTab(v as "chapters" | "highlights")}
+              className="mt-2 w-full"
+            >
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="chapters">
+                  {t("chapters")} ({toc.length})
+                </TabsTrigger>
+                <TabsTrigger value="highlights">
+                  {t("highlights")} ({annotations.length})
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </DrawerHeader>
           <ScrollArea className="h-[55dvh] px-4 pb-6">
             {tocTab === "chapters" ? (
               <div className="space-y-1">
                 {toc.map((item, idx) => {
                   const label = item.label.trim();
-                  const rtl = isArabicText(label);
+                  const rtl = isArabicText(label) || isRtlBook;
                   return (
                     <button
                       key={`${item.href}-${idx}`}
@@ -939,7 +1034,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
             ) : (
               <div className="space-y-2">
                 {annotations.map((ann) => {
-                  const rtl = isArabicText(ann.highlightedText);
+                  const rtl = isArabicText(ann.highlightedText) || isRtlBook;
                   return (
                     <div
                       key={ann.id}
@@ -983,7 +1078,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </DrawerContent>
       </Drawer>
 
-      {/* Advanced Typography, Spacing, Reset & All Google Fonts Drawer */}
+      {/* Advanced Typography, Spacing, Reset & Full Google Fonts Catalog Drawer */}
       <Drawer open={typoOpen} onOpenChange={setTypoOpen}>
         <DrawerContent>
           <DrawerHeader>
@@ -1008,9 +1103,9 @@ export function EpubReader({ bookId }: { bookId: string }) {
                     <button
                       key={th}
                       type="button"
-                      onClick={() => setTheme(th)}
-                      className={`rounded-xl border py-2.5 text-xs font-medium transition-all ${
-                        theme === th ? "ring-2 ring-primary" : ""
+                      onClick={() => updatePref("theme", th)}
+                      className={`cursor-pointer rounded-xl border py-2.5 text-xs font-medium transition-all ${
+                        prefs.theme === th ? "ring-2 ring-primary" : ""
                       }`}
                       style={{
                         backgroundColor: THEME_STYLES[th].bg,
@@ -1023,82 +1118,96 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 </div>
               </div>
 
-              {/* Searchable Google Font Picker + Any Custom Google Font */}
-              <div className="space-y-2">
+              <Separator />
+
+              {/* Full Google Fonts Catalog (~1,700+ fonts) */}
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    {t("googleFont")}
+                    {t("googleFont")} {totalFontsCount > 0 ? `(${totalFontsCount.toLocaleString()})` : ""}
                   </span>
-                  <span className="text-xs font-semibold text-primary">{googleFont}</span>
+                  <Badge variant="secondary">{prefs.googleFont}</Badge>
                 </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (fontSearch.trim()) {
-                      setGoogleFont(fontSearch.trim());
-                      toast.success(`Loaded Google Font "${fontSearch.trim()}"`);
-                    }
-                  }}
-                  className="flex gap-2"
+
+                <Tabs
+                  value={fontSubset}
+                  onValueChange={(v) => setFontSubset(v as "all" | "arabic" | "latin")}
                 >
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="all">All Fonts</TabsTrigger>
+                    <TabsTrigger value="arabic">Arabic</TabsTrigger>
+                    <TabsTrigger value="latin">English / Latin</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute start-3 top-3 h-4 w-4 text-muted-foreground" />
                   <Input
                     value={fontSearch}
                     onChange={(e) => setFontSearch(e.target.value)}
-                    placeholder="Search or type ANY Google Font name..."
+                    placeholder="Search all Google Fonts..."
+                    className="ps-9 pe-9"
                   />
-                  <Button type="submit" size="sm" variant="secondary">
-                    Load
-                  </Button>
-                </form>
-                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border bg-muted/30 p-2">
-                  {filteredFonts.map((font) => (
+                  {fontsLoading && (
+                    <Loader2 className="absolute end-3 top-3 h-4 w-4 animate-spin text-muted-foreground" />
+                  )}
+                </div>
+
+                <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border bg-muted/30 p-2">
+                  {fontCatalog.map((font) => (
                     <button
-                      key={font}
+                      key={font.family}
                       type="button"
-                      onClick={() => setGoogleFont(font)}
-                      className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
-                        googleFont === font
+                      onClick={() => updatePref("googleFont", font.family)}
+                      className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                        prefs.googleFont === font.family
                           ? "bg-primary text-primary-foreground"
                           : "bg-background hover:bg-accent"
                       }`}
                     >
-                      {font}
+                      {font.family}
                     </button>
                   ))}
+                  {!fontsLoading && fontCatalog.length === 0 && (
+                    <p className="w-full py-2 text-center text-xs text-muted-foreground">
+                      No matching Google Fonts.
+                    </p>
+                  )}
                 </div>
               </div>
 
-              {/* Font Size */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs">
+              <Separator />
+
+              {/* Font Size (shadcn Slider) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-medium uppercase tracking-wider text-muted-foreground">
                     {t("fontSize")}
                   </span>
-                  <span className="font-medium tabular-nums">{fontSize}%</span>
+                  <span className="font-medium tabular-nums">{prefs.fontSize}%</span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   <Button
                     variant="outline"
                     size="icon"
                     className="h-8 w-8"
-                    onClick={() => setFontSize((s) => Math.max(75, s - 10))}
+                    onClick={() => updatePref("fontSize", Math.max(75, prefs.fontSize - 10))}
                   >
                     <Minus className="h-3.5 w-3.5" />
                   </Button>
-                  <input
-                    type="range"
+                  <Slider
                     min={75}
                     max={220}
                     step={5}
-                    value={fontSize}
-                    onChange={(e) => setFontSize(Number(e.target.value))}
-                    className="flex-1 accent-primary"
+                    value={[prefs.fontSize]}
+                    onValueChange={([v]) => updatePref("fontSize", v)}
+                    className="flex-1"
                   />
                   <Button
                     variant="outline"
                     size="icon"
                     className="h-8 w-8"
-                    onClick={() => setFontSize((s) => Math.min(220, s + 10))}
+                    onClick={() => updatePref("fontSize", Math.min(220, prefs.fontSize + 10))}
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </Button>
@@ -1106,78 +1215,70 @@ export function EpubReader({ bookId }: { bookId: string }) {
               </div>
 
               {/* Line Spacing */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-medium uppercase tracking-wider text-muted-foreground">
                     {t("lineSpacing")}
                   </span>
-                  <span className="font-medium tabular-nums">{lineHeight.toFixed(1)}</span>
+                  <span className="font-medium tabular-nums">{prefs.lineHeight.toFixed(1)}</span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={1.2}
                   max={2.6}
                   step={0.1}
-                  value={lineHeight}
-                  onChange={(e) => setLineHeight(Number(e.target.value))}
-                  className="w-full accent-primary"
+                  value={[prefs.lineHeight]}
+                  onValueChange={([v]) => updatePref("lineHeight", v)}
                 />
               </div>
 
               {/* Word Spacing */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-medium uppercase tracking-wider text-muted-foreground">
                     {t("wordSpacing")}
                   </span>
-                  <span className="font-medium tabular-nums">{wordSpacing}px</span>
+                  <span className="font-medium tabular-nums">{prefs.wordSpacing}px</span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={-2}
                   max={12}
                   step={1}
-                  value={wordSpacing}
-                  onChange={(e) => setWordSpacing(Number(e.target.value))}
-                  className="w-full accent-primary"
+                  value={[prefs.wordSpacing]}
+                  onValueChange={([v]) => updatePref("wordSpacing", v)}
                 />
               </div>
 
               {/* Character Spacing */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-medium uppercase tracking-wider text-muted-foreground">
                     {t("charSpacing")}
                   </span>
-                  <span className="font-medium tabular-nums">{letterSpacing}px</span>
+                  <span className="font-medium tabular-nums">{prefs.letterSpacing}px</span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={-1}
                   max={6}
                   step={0.5}
-                  value={letterSpacing}
-                  onChange={(e) => setLetterSpacing(Number(e.target.value))}
-                  className="w-full accent-primary"
+                  value={[prefs.letterSpacing]}
+                  onValueChange={([v]) => updatePref("letterSpacing", v)}
                 />
               </div>
 
               {/* Page Margins */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
                   <span className="font-medium uppercase tracking-wider text-muted-foreground">
                     {t("pageMargins")}
                   </span>
-                  <span className="font-medium tabular-nums">{margin}px</span>
+                  <span className="font-medium tabular-nums">{prefs.margin}px</span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   min={0}
                   max={48}
                   step={4}
-                  value={margin}
-                  onChange={(e) => setMargin(Number(e.target.value))}
-                  className="w-full accent-primary"
+                  value={[prefs.margin]}
+                  onValueChange={([v]) => updatePref("margin", v)}
                 />
               </div>
             </div>
@@ -1185,33 +1286,31 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </DrawerContent>
       </Drawer>
 
-      {/* Local In-Book Search Drawer */}
+      {/* Live Local In-Book Search Drawer */}
       <Drawer open={searchOpen} onOpenChange={setSearchOpen}>
         <DrawerContent>
           <DrawerHeader>
             <DrawerTitle>{t("searchInBook")}</DrawerTitle>
-            <DrawerDescription>Instant local search using EPUB.js (works offline).</DrawerDescription>
+            <DrawerDescription>Live offline search inside this book as you type.</DrawerDescription>
           </DrawerHeader>
-          <form onSubmit={handleLocalSearch} className="flex gap-2 px-4 pb-3">
+          <div className="relative px-4 pb-3">
+            <Search className="pointer-events-none absolute start-7 top-3 h-4 w-4 text-muted-foreground" />
             <Input
               value={localQuery}
               onChange={(e) => setLocalQuery(e.target.value)}
-              placeholder="Find word or phrase..."
+              placeholder="Type to search in book..."
+              className="ps-9 pe-9"
               dir="auto"
               autoFocus
             />
-            <Button type="submit" disabled={localSearching || localQuery.trim().length < 2}>
-              {localSearching ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Search className="h-4 w-4" />
-              )}
-            </Button>
-          </form>
+            {localSearching && (
+              <Loader2 className="absolute end-7 top-3 h-4 w-4 animate-spin text-muted-foreground" />
+            )}
+          </div>
           <ScrollArea className="h-[50dvh] px-4 pb-6">
             <div className="space-y-2">
               {localResults.map((hit, i) => {
-                const rtl = isArabicText(hit.excerpt);
+                const rtl = isArabicText(hit.excerpt) || isRtlBook;
                 return (
                   <button
                     key={`${hit.cfi}-${i}`}
@@ -1227,9 +1326,14 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   </button>
                 );
               })}
-              {!localSearching && localResults.length === 0 && (
+              {!localSearching && localQuery.trim().length < 2 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  Search for any Arabic or English word in this book.
+                  Start typing (2+ characters) to search live inside this book.
+                </p>
+              )}
+              {!localSearching && localQuery.trim().length >= 2 && localResults.length === 0 && (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  No matches found for &ldquo;{localQuery}&rdquo;.
                 </p>
               )}
             </div>
@@ -1238,7 +1342,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
       </Drawer>
 
       {/* Selection Drawer: Multi-Dictionary + Google Translate + Click-to-Remove Auto-Save + Highlight */}
-      <Drawer open={selectionOpen} onOpenChange={setSelectionOpen}>
+      <Drawer open={selectionOpen} onOpenChange={handleSelectionDrawerChange}>
         <DrawerContent>
           <DrawerHeader>
             <div className="flex items-start justify-between gap-2">
@@ -1376,7 +1480,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                         type="button"
                         aria-label={`Highlight ${name}`}
                         onClick={() => setHighlightColor(name)}
-                        className={`h-7 w-7 rounded-full border-2 transition-transform ${
+                        className={`h-7 w-7 cursor-pointer rounded-full border-2 transition-transform ${
                           highlightColor === name
                             ? "scale-110 border-foreground"
                             : "border-transparent"

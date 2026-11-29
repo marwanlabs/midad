@@ -6,7 +6,11 @@ import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { DictionaryManagerDialog } from "@/components/dictionary-manager-dialog";
 import { useAppTheme } from "@/components/theme-provider";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/lib/i18n";
 import {
   DEFAULT_APP_SETTINGS,
@@ -47,58 +51,43 @@ export default function SettingsPage() {
           </p>
         </div>
 
-        {/* Interface Language */}
-        <section className="rounded-2xl border bg-card p-5">
-          <div className="mb-3 flex items-center gap-2 font-semibold">
-            <Globe className="h-4 w-4 text-primary" />
-            <h2>{t("interfaceLanguage")}</h2>
+        {/* Interface Language & App Theme */}
+        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 font-semibold">
+              <Globe className="h-4 w-4 text-primary" />
+              <h2>{t("interfaceLanguage")}</h2>
+            </div>
+            <Tabs value={lang} onValueChange={(v) => setLang(v as "en" | "ar")}>
+              <TabsList>
+                <TabsTrigger value="en">English (LTR)</TabsTrigger>
+                <TabsTrigger value="ar">العربية (RTL)</TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant={lang === "en" ? "default" : "outline"}
-              onClick={() => setLang("en")}
-            >
-              English (LTR)
-            </Button>
-            <Button
-              variant={lang === "ar" ? "default" : "outline"}
-              onClick={() => setLang("ar")}
-            >
-              العربية (RTL)
-            </Button>
-          </div>
-        </section>
 
-        {/* App Theme */}
-        <section className="rounded-2xl border bg-card p-5">
-          <div className="mb-3 flex items-center gap-2 font-semibold">
-            {theme === "dark" ? (
-              <Moon className="h-4 w-4 text-primary" />
-            ) : (
-              <Sun className="h-4 w-4 text-primary" />
-            )}
-            <h2>{t("appTheme")}</h2>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant={theme === "light" ? "default" : "outline"}
-              onClick={() => setTheme("light")}
-            >
-              <Sun className="h-4 w-4" />
-              Light
-            </Button>
-            <Button
-              variant={theme === "dark" ? "default" : "outline"}
-              onClick={() => setTheme("dark")}
-            >
-              <Moon className="h-4 w-4" />
-              Dark
-            </Button>
+          <Separator />
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 font-semibold">
+              {theme === "dark" ? (
+                <Moon className="h-4 w-4 text-primary" />
+              ) : (
+                <Sun className="h-4 w-4 text-primary" />
+              )}
+              <h2>{t("appTheme")}</h2>
+            </div>
+            <Tabs value={theme} onValueChange={(v) => setTheme(v as "light" | "dark")}>
+              <TabsList>
+                <TabsTrigger value="light">Light</TabsTrigger>
+                <TabsTrigger value="dark">Dark</TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
         </section>
 
         {/* Auto-Save Vocabulary Controls */}
-        <section className="space-y-4 rounded-2xl border bg-card p-5">
+        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs">
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2 font-semibold">
@@ -109,65 +98,53 @@ export default function SettingsPage() {
                 Automatically add words to Vocabulary Builder when you select them in the reader.
               </p>
             </div>
-            <Button
-              size="sm"
-              variant={settings.autoSaveVocab ? "default" : "outline"}
-              onClick={() =>
-                updateSettings({ autoSaveVocab: !settings.autoSaveVocab })
-              }
-            >
-              {settings.autoSaveVocab ? "Enabled" : "Disabled"}
-            </Button>
+            <Switch
+              checked={settings.autoSaveVocab}
+              onCheckedChange={(checked) => updateSettings({ autoSaveVocab: checked })}
+            />
           </div>
 
           {settings.autoSaveVocab && (
-            <div>
-              <label className="mb-2 block text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                {t("autoSaveLangs")}
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: "all", label: t("allLanguages") },
-                    { id: "ar", label: t("arabicOnly") },
-                    { id: "en", label: t("englishOnly") },
-                  ] as Array<{ id: AutoSaveLanguageScope; label: string }>
-                ).map((opt) => (
-                  <Button
-                    key={opt.id}
-                    size="sm"
-                    variant={
-                      settings.autoSaveLanguages === opt.id ? "default" : "outline"
-                    }
-                    onClick={() =>
-                      updateSettings({ autoSaveLanguages: opt.id })
-                    }
-                  >
-                    {opt.label}
-                  </Button>
-                ))}
+            <>
+              <Separator />
+              <div className="space-y-2">
+                <label className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  {t("autoSaveLangs")}
+                </label>
+                <Tabs
+                  value={settings.autoSaveLanguages}
+                  onValueChange={(v) =>
+                    updateSettings({ autoSaveLanguages: v as AutoSaveLanguageScope })
+                  }
+                  className="w-full"
+                >
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="all">{t("allLanguages")}</TabsTrigger>
+                    <TabsTrigger value="ar">{t("arabicOnly")}</TabsTrigger>
+                    <TabsTrigger value="en">{t("englishOnly")}</TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
-            </div>
+            </>
           )}
         </section>
 
         {/* Dictionary Storage & Manager */}
-        <section className="space-y-3 rounded-2xl border bg-card p-5">
-          <div className="flex items-center gap-2 font-semibold">
-            <BookA className="h-4 w-4 text-primary" />
-            <h2>{t("dictStorage")}</h2>
+        <section className="space-y-3 rounded-2xl border bg-card p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <BookA className="h-4 w-4 text-primary" />
+              <h2>{t("dictStorage")}</h2>
+            </div>
+            <Badge variant="secondary">{dictCount} cached words</Badge>
           </div>
           <div className="space-y-1 text-xs text-muted-foreground">
             <p>
-              <strong>Server / Disk Folder:</strong> <code>data/dictionaries/</code> (mounted to{" "}
-              <code>/data/dictionaries</code> in Docker)
+              <strong>Server / Disk Folder:</strong> <code>data/dictionaries/</code> (Docker:{" "}
+              <code>/data/dictionaries</code>)
             </p>
             <p>
-              <strong>Browser Offline Cache (IndexedDB):</strong> <code>maktaba-dict-db</code> (
-              <strong>{dictCount}</strong> cached words)
-            </p>
-            <p>
-              Every word you look up online is automatically cached in IndexedDB for offline reading, and you can upload multiple StarDict / JSON / TSV dictionaries per language.
+              <strong>Browser Offline Cache:</strong> IndexedDB <code>maktaba-dict-db</code>
             </p>
           </div>
           <DictionaryManagerDialog
