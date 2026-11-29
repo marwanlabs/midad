@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: epub_reader_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-epubreader}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-epubreader_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-epubreader}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-epubreader} -d ${POSTGRES_DB:-epubreader}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: epub_reader_web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-epubreader}:${POSTGRES_PASSWORD:-epubreader_secret}@db:5432/${POSTGRES_DB:-epubreader}?schema=public
+      EPUB_STORAGE_DIR: /data/epubs
+      DICTIONARY_STORAGE_DIR: /data/dictionaries
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      NEXT_PUBLIC_CLERK_SIGN_IN_URL: /sign-in
+      NEXT_PUBLIC_CLERK_SIGN_UP_URL: /sign-up
+    volumes:
+      - ./data/epubs:/data/epubs
+      - ./data/dictionaries:/data/dictionaries
+
+volumes:
+  postgres_data:
