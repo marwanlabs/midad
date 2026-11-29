@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { BookA, Check, Download, Loader2, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BookA, Check, Download, FolderOpen, Loader2, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,7 +12,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { syncDictionariesToIndexedDB } from "@/lib/dictionary-db";
+import { getDictionaryCount, syncDictionariesToIndexedDB } from "@/lib/dictionary-db";
+import { useI18n } from "@/lib/i18n";
 
 interface CatalogItem {
   id: string;
@@ -25,15 +26,23 @@ interface CatalogItem {
 }
 
 export function DictionaryManagerDialog({ trigger }: { trigger?: React.ReactNode }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [cachedCount, setCachedCount] = useState<number>(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/dictionaries/catalog");
+      const [res, count] = await Promise.all([
+        fetch("/api/dictionaries/catalog"),
+        getDictionaryCount().catch(() => 0),
+      ]);
+      setCachedCount(count);
       if (res.ok) {
         const data = await res.json();
         setCatalog(data.catalog || []);
@@ -57,10 +66,11 @@ export function DictionaryManagerDialog({ trigger }: { trigger?: React.ReactNode
       });
       if (!res.ok) throw new Error();
       const synced = await syncDictionariesToIndexedDB(true);
+      setCachedCount(synced.count);
       setCatalog((prev) =>
         prev.map((c) => (c.id === item.id ? { ...c, installed: true } : c))
       );
-      toast.success(`Downloaded "${item.name}" (${synced.count} total offline entries ready)`);
+      toast.success(`Downloaded "${item.name}" (${synced.count} offline entries cached)`);
     } catch {
       toast.error("Failed to download dictionary");
     } finally {
@@ -75,7 +85,8 @@ export function DictionaryManagerDialog({ trigger }: { trigger?: React.ReactNode
         method: "DELETE",
       });
       if (!res.ok) throw new Error();
-      await syncDictionariesToIndexedDB(true);
+      const synced = await syncDictionariesToIndexedDB(true);
+      setCachedCount(synced.count);
       setCatalog((prev) =>
         prev.map((c) => (c.id === item.id ? { ...c, installed: false } : c))
       );
@@ -87,30 +98,98 @@ export function DictionaryManagerDialog({ trigger }: { trigger?: React.ReactNode
     }
   }
 
+  async function handleUploadCustom(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      for (const f of Array.from(files)) {
+        formData.append("files", f);
+      }
+      const res = await fetch("/api/dictionaries/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      const synced = await syncDictionariesToIndexedDB(true);
+      setCachedCount(synced.count);
+      toast.success(
+        `Uploaded ${data.savedFiles.length} file(s) (${synced.count} total offline entries)`
+      );
+      loadCatalog();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload dictionary");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         {trigger || (
           <Button variant="ghost" size="sm">
             <BookA className="h-4 w-4" />
-            <span className="hidden lg:inline">Dictionaries</span>
+            <span className="hidden lg:inline">{t("dictionaries")}</span>
           </Button>
         )}
       </DialogTrigger>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Offline Dictionaries</DialogTitle>
+          <DialogTitle>{t("dictionaries")}</DialogTitle>
           <DialogDescription>
-            Download dictionaries for instant offline word lookups while reading. You can also mount StarDict files into <code>/data/dictionaries</code>.
+            Download starter packs or upload full StarDict (<code>.ifo/.idx/.dict</code>),{" "}
+            <code>.json</code>, or <code>.tsv</code> dictionaries. Multiple dictionaries per language are supported.
           </DialogDescription>
         </DialogHeader>
 
+        {/* Storage info + Custom Upload */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/40 p-3 text-xs">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 font-medium">
+              <FolderOpen className="h-3.5 w-3.5 text-primary" />
+              <span>Disk: <code>data/dictionaries/</code></span>
+            </div>
+            <div className="text-muted-foreground">
+              Offline IndexedDB Cache: <strong>{cachedCount}</strong> entries (+ auto-caches every online lookup)
+            </div>
+          </div>
+
+          <div>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              {t("uploadDict")}
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".ifo,.idx,.dict,.dz,.json,.tsv"
+              className="hidden"
+              onChange={(e) => {
+                handleUploadCustom(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </div>
+        </div>
+
         {loading ? (
-          <div className="flex justify-center py-10">
+          <div className="flex justify-center py-8">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <div className="max-h-[60dvh] space-y-2.5 overflow-y-auto pr-1">
+          <div className="max-h-[50dvh] space-y-2.5 overflow-y-auto pe-1">
             {catalog.map((item) => (
               <div
                 key={item.id}
@@ -127,7 +206,7 @@ export function DictionaryManagerDialog({ trigger }: { trigger?: React.ReactNode
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">{item.description}</p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    {item.entryCount} entries
+                    {item.entryCount} starter entries
                   </p>
                 </div>
 

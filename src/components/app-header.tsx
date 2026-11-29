@@ -6,10 +6,10 @@ import {
   BookA,
   BookMarked,
   BookOpen,
-  Download,
   Library,
   Moon,
   Search,
+  Settings,
   Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,10 +17,12 @@ import { ExportDialog } from "./export-dialog";
 import { GlobalSearchDrawer } from "./global-search-drawer";
 import { DictionaryManagerDialog } from "./dictionary-manager-dialog";
 import { useAppTheme } from "./theme-provider";
+import { useI18n } from "@/lib/i18n";
 
 export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, toggleTheme } = useAppTheme();
+  const { t } = useI18n();
 
   return (
     <>
@@ -30,7 +32,7 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <BookOpen className="h-4 w-4" />
             </div>
-            <span className="text-base">Maktaba</span>
+            <span className="text-base">{t("appName")}</span>
           </Link>
 
           <nav className="hidden items-center gap-1 md:flex">
@@ -41,7 +43,7 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
             >
               <Link href="/">
                 <Library className="h-4 w-4" />
-                Library
+                {t("library")}
               </Link>
             </Button>
             <Button
@@ -51,12 +53,22 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
             >
               <Link href="/vocabulary">
                 <BookMarked className="h-4 w-4" />
-                Vocabulary
+                {t("vocabulary")}
               </Link>
             </Button>
             <GlobalSearchDrawer />
             <DictionaryManagerDialog />
             <ExportDialog />
+            <Button
+              asChild
+              variant={pathname === "/settings" ? "secondary" : "ghost"}
+              size="sm"
+            >
+              <Link href="/settings">
+                <Settings className="h-4 w-4" />
+                {t("settings")}
+              </Link>
+            </Button>
           </nav>
 
           <div className="flex items-center gap-1.5">
@@ -87,7 +99,7 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
           }`}
         >
           <Library className="h-5 w-5" />
-          Library
+          {t("library")}
         </Link>
 
         <GlobalSearchDrawer
@@ -97,7 +109,7 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
               className="flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium text-muted-foreground"
             >
               <Search className="h-5 w-5" />
-              Search
+              {t("search")}
             </button>
           }
         />
@@ -109,7 +121,7 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
           }`}
         >
           <BookMarked className="h-5 w-5" />
-          Vocab
+          {t("vocabShort")}
         </Link>
 
         <DictionaryManagerDialog
@@ -119,22 +131,20 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
               className="flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium text-muted-foreground"
             >
               <BookA className="h-5 w-5" />
-              Dicts
+              {t("dictsShort")}
             </button>
           }
         />
 
-        <ExportDialog
-          trigger={
-            <button
-              type="button"
-              className="flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium text-muted-foreground"
-            >
-              <Download className="h-5 w-5" />
-              Export
-            </button>
-          }
-        />
+        <Link
+          href="/settings"
+          className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium ${
+            pathname === "/settings" ? "text-primary" : "text-muted-foreground"
+          }`}
+        >
+          <Settings className="h-5 w-5" />
+          {t("settings")}
+        </Link>
       </nav>
     </>
   );

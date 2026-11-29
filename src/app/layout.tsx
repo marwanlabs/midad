@@ -4,6 +4,7 @@ import { Inter, Amiri } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { PwaRegister } from "@/components/pwa-register";
 import { ThemeProvider } from "@/components/theme-provider";
+import { I18nProvider } from "@/lib/i18n";
 import "./globals.css";
 
 const inter = Inter({
@@ -40,12 +41,17 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const THEME_INIT_SCRIPT = `
+const INIT_SCRIPT = `
 (function(){
   try {
     var t = localStorage.getItem('maktaba-app-theme');
     if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
       document.documentElement.classList.add('dark');
+    }
+    var l = localStorage.getItem('maktaba-ui-lang');
+    if (l === 'ar') {
+      document.documentElement.lang = 'ar';
+      document.documentElement.dir = 'rtl';
     }
   } catch(e) {}
 })();
@@ -61,13 +67,15 @@ export default function RootLayout({
   const content = (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${amiri.variable}`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INIT_SCRIPT }} />
       </head>
       <body className="min-h-dvh font-sans antialiased">
         <ThemeProvider>
-          <PwaRegister />
-          {children}
-          <Toaster />
+          <I18nProvider>
+            <PwaRegister />
+            {children}
+            <Toaster />
+          </I18nProvider>
         </ThemeProvider>
       </body>
     </html>
