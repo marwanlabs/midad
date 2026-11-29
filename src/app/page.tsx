@@ -10,12 +10,16 @@ import {
   CloudDownload,
   Loader2,
   MoreVertical,
+  Play,
+  Search,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { UploadBookDialog } from "@/components/upload-book-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,6 +74,9 @@ export default function LibraryPage() {
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [shelfQuery, setShelfQuery] = useState("");
+  const [shelfFilter, setShelfFilter] = useState<"all" | "ar" | "en" | "offline">("all");
+  const [shelfSort, setShelfSort] = useState<"recent" | "progress" | "title">("recent");
 
   const fetchBooks = useCallback(async () => {
     try {
@@ -144,12 +151,38 @@ export default function LibraryPage() {
     }
   }
 
+  const continueBook =
+    books.find((b) => (b.progress?.progressPercentage ?? 0) > 0) || books[0] || null;
+
+  const filteredBooks = books
+    .filter((b) => {
+      if (shelfFilter === "ar" && b.language !== "ar") return false;
+      if (shelfFilter === "en" && b.language !== "en") return false;
+      if (shelfFilter === "offline" && !offlineIds.has(b.id)) return false;
+      if (shelfQuery.trim()) {
+        const q = shelfQuery.trim().toLowerCase();
+        const hay = `${b.title} ${b.author || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (shelfSort === "title") return a.title.localeCompare(b.title);
+      if (shelfSort === "progress") {
+        return (
+          (b.progress?.progressPercentage ?? 0) -
+          (a.progress?.progressPercentage ?? 0)
+        );
+      }
+      return 0; // already sorted by updatedAt desc from API
+    });
+
   return (
     <div className="min-h-dvh pb-20 md:pb-8">
       <AppHeader rightSlot={<UploadBookDialog onUploaded={fetchBooks} />} />
 
       <main className="mx-auto max-w-6xl px-4 py-6 md:ps-64">
-        <div className="mb-6 flex items-end justify-between">
+        <div className="mb-5 flex items-end justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{t("myLibrary")}</h1>
             <p className="text-sm text-muted-foreground">
@@ -158,6 +191,98 @@ export default function LibraryPage() {
             </p>
           </div>
         </div>
+
+        {/* Continue Reading Hero Card */}
+        {!loading && continueBook && (
+          <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg border bg-muted">
+                {continueBook.hasCover ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/books/${continueBook.id}/cover`}
+                    alt={continueBook.title}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className={`flex h-full w-full items-center justify-center bg-gradient-to-br ${getCoverPalette(continueBook.title).bg} p-1 text-center text-[9px] font-serif text-white`}
+                  >
+                    ✦
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  Continue Reading
+                </span>
+                <h2 className="truncate text-base font-semibold" dir="auto">
+                  {continueBook.title}
+                </h2>
+                <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                  {continueBook.author && (
+                    <span className="truncate" dir="auto">
+                      {continueBook.author}
+                    </span>
+                  )}
+                  <span>•</span>
+                  <span className="font-medium tabular-nums">
+                    {Math.round(continueBook.progress?.progressPercentage ?? 0)}%
+                  </span>
+                </div>
+              </div>
+            </div>
+            <Button asChild size="sm" className="shrink-0">
+              <Link href={`/read/${continueBook.id}`}>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Resume Reading
+              </Link>
+            </Button>
+          </div>
+        )}
+
+        {/* Library Search, Filter & Sort Bar */}
+        {!loading && books.length > 0 && (
+          <div className="mb-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={shelfQuery}
+                onChange={(e) => setShelfQuery(e.target.value)}
+                placeholder="Filter by title or author..."
+                className="ps-9"
+                dir="auto"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Tabs
+                value={shelfFilter}
+                onValueChange={(v) =>
+                  setShelfFilter(v as "all" | "ar" | "en" | "offline")
+                }
+              >
+                <TabsList>
+                  <TabsTrigger value="all">All</TabsTrigger>
+                  <TabsTrigger value="ar">AR</TabsTrigger>
+                  <TabsTrigger value="en">EN</TabsTrigger>
+                  <TabsTrigger value="offline">Offline</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <select
+                value={shelfSort}
+                onChange={(e) =>
+                  setShelfSort(e.target.value as "recent" | "progress" | "title")
+                }
+                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+                aria-label="Sort books"
+              >
+                <option value="recent">Recently Read</option>
+                <option value="progress">Progress</option>
+                <option value="title">Title</option>
+              </select>
+            </div>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center py-24">
@@ -178,7 +303,7 @@ export default function LibraryPage() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {books.map((book, idx) => {
+            {filteredBooks.map((book, idx) => {
               const pct = Math.round(book.progress?.progressPercentage ?? 0);
               const isOfflineReady = offlineIds.has(book.id);
               const isDownloading = downloadingId === book.id;
