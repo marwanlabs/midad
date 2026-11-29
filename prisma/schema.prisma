@@ -1,0 +1,86 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Book {
+  id             String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  title          String   @db.VarChar(255)
+  author         String?  @db.VarChar(255)
+  epubFilePath   String   @map("epub_file_path") @db.Text
+  coverImagePath String?  @map("cover_image_path") @db.Text
+  language       String?  @default("ar") @db.VarChar(10)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  contents    BookContent[]
+  progress    ReadingProgress?
+  annotations Annotation[]
+  vocabulary  VocabularyBuilder[]
+
+  @@map("books")
+}
+
+model BookContent {
+  id           String                   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookId       String                   @map("book_id") @db.Uuid
+  chapterId    String?                  @map("chapter_id") @db.VarChar(255)
+  textContent  String                   @map("text_content") @db.Text
+  searchVector Unsupported("tsvector")? @map("search_vector")
+  createdAt    DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([searchVector], map: "idx_book_contents_search", type: Gin)
+  @@map("book_contents")
+}
+
+model ReadingProgress {
+  id                 String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookId             String   @unique @map("book_id") @db.Uuid
+  currentCfi         String   @map("current_cfi") @db.Text
+  progressPercentage Decimal? @default(0.00) @map("progress_percentage") @db.Decimal(5, 2)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@map("reading_progress")
+}
+
+model Annotation {
+  id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookId          String   @map("book_id") @db.Uuid
+  cfiRange        String   @map("cfi_range") @db.Text
+  highlightedText String   @map("highlighted_text") @db.Text
+  noteContent     String?  @map("note_content") @db.Text
+  colorCode       String?  @default("yellow") @map("color_code") @db.VarChar(50)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@map("annotations")
+}
+
+model VocabularyBuilder {
+  id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookId          String?  @map("book_id") @db.Uuid
+  word            String   @db.VarChar(255)
+  contextSentence String?  @map("context_sentence") @db.Text
+  translation     String   @db.Text
+  sourceLanguage  String?  @map("source_language") @db.VarChar(10)
+  targetLanguage  String?  @map("target_language") @db.VarChar(10)
+  mastered        Boolean? @default(false)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  book Book? @relation(fields: [bookId], references: [id], onDelete: SetNull)
+
+  @@index([word], map: "idx_vocab_word")
+  @@index([bookId], map: "idx_vocab_book")
+  @@map("vocabulary_builder")
+}
