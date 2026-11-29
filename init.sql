@@ -118,3 +118,15 @@ CREATE TABLE vocabulary_builder (
 CREATE INDEX idx_vocab_word ON vocabulary_builder(word);
 CREATE INDEX idx_vocab_book ON vocabulary_builder(book_id);
 CREATE INDEX idx_vocab_source ON vocabulary_builder(source);
+
+-- 6. Bookmarks (Kindle-style page bookmarks)
+CREATE TABLE bookmarks (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    book_id UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    cfi TEXT NOT NULL,
+    chapter_title VARCHAR(255),
+    progress_percentage DECIMAL(5,2) DEFAULT 0.00,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_bookmarks_book ON bookmarks(book_id);

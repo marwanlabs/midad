@@ -22,6 +22,7 @@ model Book {
   progress    ReadingProgress?
   annotations Annotation[]
   vocabulary  VocabularyBuilder[]
+  bookmarks   Bookmark[]
 
   @@map("books")
 }
@@ -87,4 +88,18 @@ model VocabularyBuilder {
   @@index([bookId], map: "idx_vocab_book")
   @@index([source], map: "idx_vocab_source")
   @@map("vocabulary_builder")
+}
+
+model Bookmark {
+  id                 String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookId             String   @map("book_id") @db.Uuid
+  cfi                String   @db.Text
+  chapterTitle       String?  @map("chapter_title") @db.VarChar(255)
+  progressPercentage Decimal? @default(0.00) @map("progress_percentage") @db.Decimal(5, 2)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([bookId], map: "idx_bookmarks_book")
+  @@map("bookmarks")
 }
