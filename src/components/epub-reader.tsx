@@ -22,9 +22,11 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Smartphone,
   Sparkles,
   Trash2,
   Type,
+  Undo2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -320,7 +322,17 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [highlightFilter, setHighlightFilter] = useState<string>("all");
   const [highlightSort, setHighlightSort] = useState<"newest" | "oldest" | "color">("newest");
   const [progressPct, setProgressPct] = useState(0);
+  const progressPctRef = useRef(0);
   const [currentLabel, setCurrentLabel] = useState("");
+  const [jumpBackLocation, setJumpBackLocation] = useState<{
+    cfi: string;
+    pct: number;
+  } | null>(null);
+  const [remoteSyncPrompt, setRemoteSyncPrompt] = useState<{
+    remoteCfi: string;
+    remotePct: number;
+    localPct: number;
+  } | null>(null);
 
   // Drawers
   const [tocOpen, setTocOpen] = useState(false);
@@ -495,12 +507,17 @@ export function EpubReader({ bookId }: { bookId: string }) {
     setTimeout(() => setPageAnim(null), 190);
   }, []);
 
-  // Debounced progress sync to PostgreSQL + immediate localStorage CFI backup
+  // Debounced progress sync to PostgreSQL + immediate per-device localStorage backup
   const syncProgress = useCallback(
     (cfi: string, pct: number) => {
       currentCfiRef.current = cfi;
+      progressPctRef.current = pct;
       try {
         localStorage.setItem(`maktaba-cfi-${bookId}`, cfi);
+        localStorage.setItem(
+          `maktaba-device-progress-${bookId}`,
+          JSON.stringify({ cfi, pct, updatedAt: Date.now() })
+        );
       } catch {
         // ignore
       }
@@ -686,14 +703,52 @@ export function EpubReader({ bookId }: { bookId: string }) {
           }
         );
 
-        let localSavedCfi: string | null = null;
+        let localDeviceProgress: { cfi: string; pct: number } | null = null;
         try {
-          localSavedCfi = localStorage.getItem(`maktaba-cfi-${bookId}`);
+          const rawDev = localStorage.getItem(`maktaba-device-progress-${bookId}`);
+          if (rawDev) {
+            localDeviceProgress = JSON.parse(rawDev);
+          } else {
+            const legacyCfi = localStorage.getItem(`maktaba-cfi-${bookId}`);
+            if (legacyCfi) {
+              localDeviceProgress = {
+                cfi: legacyCfi,
+                pct: bookMeta.progress?.progressPercentage ?? 0,
+              };
+            }
+          }
         } catch {
           // ignore
         }
+
+        // Cross-Device Whispersync check: compare this device's saved position vs PostgreSQL remote position
+        const remoteProgress = bookMeta.progress;
+        if (
+          !initialCfiParam &&
+          localDeviceProgress &&
+          remoteProgress &&
+          remoteProgress.currentCfi &&
+          remoteProgress.currentCfi !== localDeviceProgress.cfi &&
+          Math.abs(Math.round(remoteProgress.progressPercentage) - Math.round(localDeviceProgress.pct)) >= 2
+        ) {
+          setRemoteSyncPrompt({
+            remoteCfi: remoteProgress.currentCfi,
+            remotePct: Math.round(remoteProgress.progressPercentage),
+            localPct: Math.round(localDeviceProgress.pct),
+          });
+        }
+
+        const initialPct = Math.round(
+          localDeviceProgress?.pct ?? remoteProgress?.progressPercentage ?? 0
+        );
+        if (initialPct > 0) {
+          setProgressPct(initialPct);
+          progressPctRef.current = initialPct;
+        }
+
         const startCfi =
-          initialCfiParam || localSavedCfi || bookMeta.progress?.currentCfi;
+          initialCfiParam || localDeviceProgress?.cfi || remoteProgress?.currentCfi;
+        if (startCfi) currentCfiRef.current = startCfi;
         await rendition.display(startCfi || undefined);
 
         const nav = await book.loaded.navigation;
@@ -705,26 +760,57 @@ export function EpubReader({ bookId }: { bookId: string }) {
           reapplyHighlights(rendition);
         });
 
-        book.ready.then(() => book.locations.generate(1200)).catch(() => {});
+        // Generate locations in background and immediately sync exact % once ready (fixes 0% on reopen)
+        book.ready
+          .then(() => book.locations.generate(1200))
+          .then(() => {
+            if (!mounted || !currentCfiRef.current) return;
+            const exactPct = Math.round(
+              book.locations.percentageFromCfi(currentCfiRef.current) * 100
+            );
+            if (!Number.isNaN(exactPct)) {
+              setProgressPct(exactPct);
+              progressPctRef.current = exactPct;
+            }
+          })
+          .catch(() => {});
 
         rendition.on(
           "relocated",
           (location: { start: { cfi: string; href?: string; percentage?: number } }) => {
             if (!mounted) return;
             const cfi = location.start.cfi;
-            const pct = Math.round(
-              (book.locations.length() > 0
-                ? book.locations.percentageFromCfi(cfi)
-                : location.start.percentage || 0) * 100
-            );
-            setProgressPct(pct);
+            const hasLocations = book.locations.length() > 0;
+            const computedPct = hasLocations
+              ? Math.round(book.locations.percentageFromCfi(cfi) * 100)
+              : Math.round((location.start.percentage || 0) * 100);
+
+            // Prevent overwriting saved % with 0% before locations finish generating
+            const nextPct =
+              !hasLocations && computedPct === 0 && progressPctRef.current > 0
+                ? progressPctRef.current
+                : computedPct;
+
+            // Kindle Jump-Back detection: if user jumped >= 5% non-sequentially, offer Back to previous location
+            if (
+              currentCfiRef.current &&
+              currentCfiRef.current !== cfi &&
+              Math.abs(nextPct - progressPctRef.current) >= 5
+            ) {
+              setJumpBackLocation({
+                cfi: currentCfiRef.current,
+                pct: progressPctRef.current,
+              });
+            }
+
+            setProgressPct(nextPct);
             if (location.start.href) {
               const match = (nav.toc || []).find((item) =>
                 location.start.href?.includes(item.href.split("#")[0])
               );
               if (match) setCurrentLabel(match.label.trim());
             }
-            syncProgress(cfi, pct);
+            syncProgress(cfi, nextPct);
           }
         );
 
@@ -1333,6 +1419,77 @@ export function EpubReader({ bookId }: { bookId: string }) {
           <ChevronRight className="h-6 w-6" />
         </button>
       </div>
+
+      {/* Floating Cross-Device Whispersync Prompt */}
+      {remoteSyncPrompt && (
+        <div
+          className="fixed inset-x-4 top-16 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs shadow-lg backdrop-blur-md"
+          style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Smartphone className="h-4 w-4 shrink-0 text-primary" />
+            <span className="truncate">
+              Other device is at <strong>{remoteSyncPrompt.remotePct}%</strong> (here:{" "}
+              {remoteSyncPrompt.localPct}%)
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => {
+                renditionRef.current?.display(remoteSyncPrompt.remoteCfi);
+                setProgressPct(remoteSyncPrompt.remotePct);
+                progressPctRef.current = remoteSyncPrompt.remotePct;
+                setRemoteSyncPrompt(null);
+                toast.success(`Synced to ${remoteSyncPrompt.remotePct}%`);
+              }}
+            >
+              Jump to {remoteSyncPrompt.remotePct}%
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7"
+              onClick={() => setRemoteSyncPrompt(null)}
+              aria-label="Stay here"
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Kindle Jump-Back Pill */}
+      {jumpBackLocation && (
+        <div className="fixed bottom-16 left-1/2 z-30 -translate-x-1/2">
+          <div
+            className="flex items-center gap-1 rounded-full border px-2 py-1 text-xs shadow-lg backdrop-blur-md"
+            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const target = jumpBackLocation;
+                setJumpBackLocation(null);
+                renditionRef.current?.display(target.cfi);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 font-medium text-primary hover:bg-accent"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              Back to {jumpBackLocation.pct}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setJumpBackLocation(null)}
+              aria-label="Dismiss"
+              className="cursor-pointer rounded-full p-1 opacity-60 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom HUD with Interactive Progress Scrubber */}
       <footer
