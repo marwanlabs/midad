@@ -628,7 +628,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
               if (!e.ctrlKey && !e.metaKey && !e.altKey) {
                 const k = e.key.toLowerCase();
                 if (
-                  ["t", "h", "f", "/", "a", "+", "=", "-", "0", "m", " ", "arrowleft", "arrowright"].includes(
+                  ["t", "h", "b", "escape", "f", "/", "a", "+", "=", "-", "0", "m", " ", "arrowleft", "arrowright"].includes(
                     k
                   )
                 ) {
@@ -901,6 +901,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
         case "highlights":
           setTocTab("highlights");
           setTocOpen(true);
+          break;
+        case "bookmark":
+          handleToggleBookmark();
+          break;
+        case "hud-toggle":
+          setShowHud((s) => !s);
           break;
         case "search":
           setSearchOpen(true);

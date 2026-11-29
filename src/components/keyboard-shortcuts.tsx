@@ -39,8 +39,10 @@ const SHORTCUT_GROUPS = [
     items: [
       { keys: ["T"], desc: "Open Table of Contents / Outline" },
       { keys: ["H"], desc: "Open Highlights & Notes" },
+      { keys: ["B"], desc: "Bookmark / Unbookmark Current Page" },
       { keys: ["F"], desc: "Search Inside Book" },
       { keys: ["A"], desc: "Appearance, Fonts & Spacing" },
+      { keys: ["Esc"], desc: "Toggle Distraction-Free Reading HUD" },
       { keys: ["+"], desc: "Increase Font Size" },
       { keys: ["-"], desc: "Decrease Font Size" },
       { keys: ["0"], desc: "Reset Typography to Default" },
@@ -122,6 +124,11 @@ export function KeyboardShortcuts() {
       } else if (key === "h") {
         e.preventDefault();
         dispatchReaderCmd("highlights");
+      } else if (key === "b") {
+        e.preventDefault();
+        dispatchReaderCmd("bookmark");
+      } else if (e.key === "Escape") {
+        dispatchReaderCmd("hud-toggle");
       } else if (key === "f" || e.key === "/") {
         e.preventDefault();
         dispatchReaderCmd("search");
