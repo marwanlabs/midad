@@ -141,6 +141,7 @@ interface SavedPrefs {
   wordSpacing: number;
   letterSpacing: number;
   margin: number;
+  flow: "paginated" | "scrolled-doc";
 }
 
 function readSavedPrefsSync(): SavedPrefs {
@@ -152,6 +153,7 @@ function readSavedPrefsSync(): SavedPrefs {
     wordSpacing: DEFAULT_TYPOGRAPHY.wordSpacing,
     letterSpacing: DEFAULT_TYPOGRAPHY.letterSpacing,
     margin: DEFAULT_TYPOGRAPHY.margin,
+    flow: "paginated",
   };
   if (typeof window === "undefined") return defaults;
   try {
@@ -166,6 +168,7 @@ function readSavedPrefsSync(): SavedPrefs {
       wordSpacing: typeof p.wordSpacing === "number" ? p.wordSpacing : defaults.wordSpacing,
       letterSpacing: typeof p.letterSpacing === "number" ? p.letterSpacing : defaults.letterSpacing,
       margin: typeof p.margin === "number" ? p.margin : defaults.margin,
+      flow: p.flow === "scrolled-doc" ? "scrolled-doc" : "paginated",
     };
   } catch {
     return defaults;
@@ -537,7 +540,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
         const rendition = book.renderTo(viewerRef.current, {
           width: "100%",
           height: "100%",
-          flow: "paginated",
+          flow: prefsRef.current.flow,
           spread: "none",
           defaultDirection: rtl ? "rtl" : "ltr",
         });
@@ -545,12 +548,28 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
         // Inject dark/theme CSS & Google Font BEFORE chapter paints (zero white flash)
         // + intercept clicks on Arabic/EPUB footnotes for Kindle-style pop-ups
+        // + mouse wheel page turning in paginated mode
+        let lastWheelTs = 0;
         rendition.hooks.content.register(
           (contents: { document: Document; section?: { href?: string } }) => {
             injectEpubDocumentStyles(
               contents.document,
               prefsRef.current,
               isRtlBookRef.current
+            );
+
+            contents.document.addEventListener(
+              "wheel",
+              (e: WheelEvent) => {
+                if (prefsRef.current.flow !== "paginated") return;
+                if (Math.abs(e.deltaY) < 15 && Math.abs(e.deltaX) < 15) return;
+                const now = Date.now();
+                if (now - lastWheelTs < 260) return;
+                lastWheelTs = now;
+                const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+                turnPage(delta > 0 ? "next" : "prev");
+              },
+              { passive: true }
             );
 
             contents.document.addEventListener(
@@ -1084,42 +1103,64 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </button>
       </div>
 
-      {/* Bottom HUD */}
+      {/* Bottom HUD with Interactive Progress Scrubber */}
       <footer
-        className={`fixed inset-x-0 bottom-0 z-20 flex h-12 items-center justify-between border-t px-4 text-xs transition-transform duration-200 ${
+        className={`fixed inset-x-0 bottom-0 z-20 flex h-14 flex-col justify-center border-t px-4 text-xs transition-transform duration-200 ${
           showHud ? "translate-y-0" : "translate-y-full"
         }`}
         style={{ backgroundColor: colors.surface, borderColor: colors.border }}
       >
-        <button
-          type="button"
-          onClick={() => setShowHud((s) => !s)}
-          className="max-w-[65%] truncate opacity-80"
-          dir="auto"
-        >
-          {currentLabel || meta?.author || "Reading"}
-        </button>
         <div className="flex items-center gap-3">
-          <span className="font-medium tabular-nums">{progressPct}%</span>
-          <div className="flex items-center gap-1" dir="ltr">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => turnPage(isRtlBook ? "next" : "prev")}
-              title={isRtlBook ? "Next page" : "Previous page"}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              onClick={() => turnPage(isRtlBook ? "prev" : "next")}
-              title={isRtlBook ? "Previous page" : "Next page"}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+          <button
+            type="button"
+            onClick={() => setShowHud((s) => !s)}
+            className="hidden max-w-[28%] truncate opacity-80 sm:block"
+            dir="auto"
+          >
+            {currentLabel || meta?.author || "Reading"}
+          </button>
+
+          <Slider
+            min={0}
+            max={100}
+            step={1}
+            value={[progressPct]}
+            onValueChange={([pct]) => {
+              setProgressPct(pct);
+            }}
+            onValueCommit={([pct]) => {
+              const book = bookRef.current;
+              const rendition = renditionRef.current;
+              if (book && rendition && book.locations.length() > 0) {
+                const cfi = book.locations.cfiFromPercentage(pct / 100);
+                if (cfi) rendition.display(cfi);
+              }
+            }}
+            className="flex-1"
+          />
+
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="w-8 text-end font-medium tabular-nums">{progressPct}%</span>
+            <div className="flex items-center gap-0.5" dir="ltr">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => turnPage(isRtlBook ? "next" : "prev")}
+                title={isRtlBook ? "Next page" : "Previous page"}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => turnPage(isRtlBook ? "prev" : "next")}
+                title={isRtlBook ? "Previous page" : "Next page"}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </div>
       </footer>
@@ -1233,6 +1274,28 @@ export function EpubReader({ bookId }: { bookId: string }) {
           </DrawerHeader>
           <ScrollArea className="max-h-[72dvh] px-4 pb-8">
             <div className="space-y-5">
+              {/* Reading Mode (Paginated vs Scrolled) */}
+              <div className="space-y-2">
+                <span className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Reading Mode
+                </span>
+                <Tabs
+                  value={prefs.flow}
+                  onValueChange={(v) => {
+                    const nextFlow = v as "paginated" | "scrolled-doc";
+                    updatePref("flow", nextFlow);
+                    renditionRef.current?.flow(nextFlow);
+                  }}
+                >
+                  <TabsList className="grid w-full grid-cols-2">
+                    <TabsTrigger value="paginated">Paginated (Swipe / Wheel)</TabsTrigger>
+                    <TabsTrigger value="scrolled-doc">Scrolled (Scrollbar)</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+
+              <Separator />
+
               {/* Reading Theme */}
               <div>
                 <span className="mb-2 block text-xs font-medium uppercase tracking-wider text-muted-foreground">
