@@ -57,7 +57,20 @@ import { useI18n } from "@/lib/i18n";
 import { DEFAULT_TYPOGRAPHY, loadAppSettings } from "@/lib/reader-settings";
 import { isArabicText, normalizeArabic } from "@/lib/utils";
 
-type ReaderTheme = "light" | "cream" | "sepia" | "slate" | "dark" | "oled";
+type ReaderTheme =
+  | "light"
+  | "cream"
+  | "sepia"
+  | "catppuccin-latte"
+  | "slate"
+  | "dark"
+  | "oled"
+  | "dracula"
+  | "catppuccin-mocha"
+  | "nord"
+  | "gruvbox"
+  | "solarized-dark"
+  | "rose-pine";
 
 interface AnnotationRecord {
   id: string;
@@ -94,9 +107,16 @@ const THEME_STYLES: Record<
   light: { label: "Light", bg: "#FFFFFF", fg: "#1A1A1A", surface: "#F8FAFC", border: "#E2E8F0", isDark: false },
   cream: { label: "Cream", bg: "#FDFBF7", fg: "#2C2824", surface: "#F5F0E6", border: "#E5DEC9", isDark: false },
   sepia: { label: "Sepia", bg: "#F4ECD8", fg: "#3B2F2F", surface: "#EAE0C8", border: "#D8CBB0", isDark: false },
+  "catppuccin-latte": { label: "Catppuccin Latte", bg: "#EFF1F5", fg: "#4C4F69", surface: "#E6E9EF", border: "#CCD0DA", isDark: false },
   slate: { label: "Slate", bg: "#1E293B", fg: "#E2E8F0", surface: "#0F172A", border: "#334155", isDark: true },
   dark: { label: "Dark", bg: "#121212", fg: "#E5E5E5", surface: "#1E1E1E", border: "#2E2E2E", isDark: true },
   oled: { label: "OLED", bg: "#000000", fg: "#D4D4D4", surface: "#0A0A0A", border: "#222222", isDark: true },
+  dracula: { label: "Dracula", bg: "#282A36", fg: "#F8F8F2", surface: "#21222C", border: "#44475A", isDark: true },
+  "catppuccin-mocha": { label: "Catppuccin Mocha", bg: "#1E1E2E", fg: "#CDD6F4", surface: "#181825", border: "#45475A", isDark: true },
+  nord: { label: "Nord", bg: "#2E3440", fg: "#ECEFF4", surface: "#272C36", border: "#434C5E", isDark: true },
+  gruvbox: { label: "Gruvbox", bg: "#282828", fg: "#EBDBB2", surface: "#1D2021", border: "#504945", isDark: true },
+  "solarized-dark": { label: "Solarized", bg: "#002B36", fg: "#EEE8D5", surface: "#073642", border: "#174C59", isDark: true },
+  "rose-pine": { label: "Rosé Pine", bg: "#191724", fg: "#E0DEF4", surface: "#1F1D2E", border: "#403D52", isDark: true },
 };
 
 const HIGHLIGHT_COLORS: Record<string, string> = {

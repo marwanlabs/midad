@@ -45,7 +45,12 @@ const INIT_SCRIPT = `
 (function(){
   try {
     var t = localStorage.getItem('maktaba-app-theme');
-    if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+    var darkSet = {dark:1,dracula:1,'catppuccin-mocha':1,nord:1,gruvbox:1,'solarized-dark':1,'rose-pine':1};
+    if (t) {
+      document.documentElement.setAttribute('data-theme', t);
+      if (darkSet[t]) document.documentElement.classList.add('dark');
+    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
       document.documentElement.classList.add('dark');
     }
     var l = localStorage.getItem('maktaba-ui-lang');

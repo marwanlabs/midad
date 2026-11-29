@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookA, Globe, Moon, Sparkles, Sun } from "lucide-react";
+import { BookA, Check, Globe, Palette, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { DictionaryManagerDialog } from "@/components/dictionary-manager-dialog";
-import { useAppTheme } from "@/components/theme-provider";
+import { APP_THEMES, useAppTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -68,21 +68,39 @@ export default function SettingsPage() {
 
           <Separator />
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-3">
             <div className="flex items-center gap-2 font-semibold">
-              {theme === "dark" ? (
-                <Moon className="h-4 w-4 text-primary" />
-              ) : (
-                <Sun className="h-4 w-4 text-primary" />
-              )}
+              <Palette className="h-4 w-4 text-primary" />
               <h2>{t("appTheme")}</h2>
             </div>
-            <Tabs value={theme} onValueChange={(v) => setTheme(v as "light" | "dark")}>
-              <TabsList>
-                <TabsTrigger value="light">Light</TabsTrigger>
-                <TabsTrigger value="dark">Dark</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {APP_THEMES.map((item) => {
+                const active = theme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTheme(item.id)}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-start text-xs font-medium transition-all ${
+                      active ? "ring-2 ring-primary" : "hover:opacity-90"
+                    }`}
+                    style={{
+                      backgroundColor: item.bg,
+                      color: item.fg,
+                    }}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <span
+                        className="h-3.5 w-3.5 rounded-full border border-white/20"
+                        style={{ backgroundColor: item.accent }}
+                      />
+                      {active && <Check className="h-3.5 w-3.5" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </section>
 
