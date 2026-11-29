@@ -61,6 +61,16 @@ const STORAGE_KEY = "maktaba-app-theme";
 function applyDomTheme(t: AppTheme) {
   document.documentElement.setAttribute("data-theme", t);
   document.documentElement.classList.toggle("dark", DARK_THEMES.has(t));
+  const meta = APP_THEMES.find((item) => item.id === t);
+  if (meta) {
+    let tag = document.querySelector('meta[name="theme-color"]:not([media])') as HTMLMetaElement | null;
+    if (!tag) {
+      tag = document.createElement("meta");
+      tag.name = "theme-color";
+      document.head.appendChild(tag);
+    }
+    tag.content = meta.bg;
+  }
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
