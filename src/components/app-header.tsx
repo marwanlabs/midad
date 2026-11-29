@@ -34,9 +34,8 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
       <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <BookOpen className="h-4 w-4" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.svg" alt="Maktaba" className="h-8 w-8 rounded-lg shadow-xs" />
             <span className="text-base">{t("appName")}</span>
           </Link>
 
