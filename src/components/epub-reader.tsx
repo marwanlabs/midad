@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import NumberFlow from "@number-flow/react";
 import ePub, { type Book, type NavItem, type Rendition } from "epubjs";
 import {
   ArrowLeft,
@@ -1297,7 +1298,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
         )}
         <div
           ref={viewerRef}
-          className={`h-full w-full transition-all duration-200 ease-out ${
+          className={`h-full w-full transition-[transform,opacity] duration-180 ease-[var(--ease-out)] ${
             viewerReady ? "opacity-100" : "opacity-0"
           } ${
             pageAnim === "left"
@@ -1364,7 +1365,9 @@ export function EpubReader({ bookId }: { bookId: string }) {
           />
 
           <div className="flex shrink-0 items-center gap-2">
-            <span className="w-8 text-end font-medium tabular-nums">{progressPct}%</span>
+            <span className="w-10 text-end font-medium tabular-nums">
+              <NumberFlow value={progressPct} suffix="%" />
+            </span>
             <div className="flex items-center gap-0.5" dir="ltr">
               <Button
                 variant="ghost"

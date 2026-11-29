@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { motion, useReducedMotion } from "motion/react";
+import NumberFlow from "@number-flow/react";
 import {
   BookOpen,
   CheckCircle2,
@@ -63,6 +65,7 @@ function getCoverPalette(title: string) {
 
 export default function LibraryPage() {
   const { t } = useI18n();
+  const shouldReduceMotion = useReducedMotion();
   const [books, setBooks] = useState<BookItem[]>([]);
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -150,7 +153,8 @@ export default function LibraryPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{t("myLibrary")}</h1>
             <p className="text-sm text-muted-foreground">
-              {books.length} {books.length === 1 ? t("bookReady") : t("booksReady")}
+              <NumberFlow value={books.length} className="font-medium tabular-nums" />{" "}
+              {books.length === 1 ? t("bookReady") : t("booksReady")}
             </p>
           </div>
         </div>
@@ -174,14 +178,21 @@ export default function LibraryPage() {
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {books.map((book) => {
+            {books.map((book, idx) => {
               const pct = Math.round(book.progress?.progressPercentage ?? 0);
               const isOfflineReady = offlineIds.has(book.id);
               const isDownloading = downloadingId === book.id;
               return (
-                <div
+                <motion.div
                   key={book.id}
-                  className="group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs transition-shadow hover:shadow-md"
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.24,
+                    delay: shouldReduceMotion ? 0 : Math.min(idx * 0.035, 0.25),
+                    ease: [0.23, 1, 0.32, 1],
+                  }}
+                  className="group relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-xs transition-[transform,box-shadow] duration-150 ease-[var(--ease-out)] hover:shadow-md active:scale-[0.985]"
                 >
                   <Link href={`/read/${book.id}`} className="block">
                     <div className="relative aspect-[2/3] w-full overflow-hidden bg-muted">
@@ -312,7 +323,7 @@ export default function LibraryPage() {
                       </div>
                     </div>
                   </div>
-                </div>
+                </motion.div>
               );
             })}
           </div>
