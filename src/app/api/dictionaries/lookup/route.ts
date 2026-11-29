@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isArabicText, normalizeArabic } from "@/lib/utils";
+import { isArabicText } from "@/lib/utils";
 
 interface LookupEntry {
   word: string;
@@ -9,20 +9,11 @@ interface LookupEntry {
   dictionaryName: string;
 }
 
-function stripHtmlTags(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 export async function GET(request: NextRequest) {
   const rawWord = (request.nextUrl.searchParams.get("word") || "").trim();
-  const cleanWord = rawWord.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").trim();
+  const cleanWord = rawWord
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")
+    .trim();
 
   if (!cleanWord) {
     return NextResponse.json({ entries: [] });
@@ -30,10 +21,99 @@ export async function GET(request: NextRequest) {
 
   const entries: LookupEntry[] = [];
   const isAr = isArabicText(cleanWord);
+  const sourceLang = isAr ? "ar" : "en";
+  const targetLang = isAr ? "en" : "ar";
 
+  // 1. Primary Smart Dictionary: Google Dictionary senses (dt=t&dt=bd&dt=md&dt=ss)
+  // Handles virtually ALL inflected Arabic & English words with part-of-speech senses & definitions
   try {
-    if (!isAr) {
-      // 1. English: Free Dictionary API (dictionaryapi.dev)
+    const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t&dt=bd&dt=md&dt=ss&q=${encodeURIComponent(
+      cleanWord
+    )}`;
+    const gRes = await fetch(gUrl, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+      cache: "no-store",
+    });
+
+    if (gRes.ok) {
+      const gData = await gRes.json();
+
+      // Bilingual dictionary senses (index 1: [[pos, [terms...], ...], ...])
+      const bd = Array.isArray(gData?.[1]) ? gData[1] : [];
+      if (bd.length > 0) {
+        const senseLines: string[] = [];
+        for (const group of bd.slice(0, 4)) {
+          const pos = typeof group?.[0] === "string" ? group[0] : "";
+          const terms = Array.isArray(group?.[1])
+            ? group[1].slice(0, 6).join("، ")
+            : "";
+          if (terms) {
+            senseLines.push(pos ? `(${pos}) ${terms}` : terms);
+          }
+        }
+        if (senseLines.length > 0) {
+          entries.push({
+            word: cleanWord,
+            definition: senseLines.join(" • "),
+            sourceLang,
+            targetLang,
+            dictionaryName: isAr
+              ? "Google Dictionary (AR–EN)"
+              : "Google Dictionary (EN–AR)",
+          });
+        }
+      }
+
+      // Monolingual definitions (index 12: [[pos, [[def, id, example], ...]], ...])
+      const md = Array.isArray(gData?.[12]) ? gData[12] : [];
+      if (md.length > 0) {
+        const defLines: string[] = [];
+        for (const group of md.slice(0, 3)) {
+          const pos = typeof group?.[0] === "string" ? group[0] : "";
+          const firstDef = group?.[1]?.[0]?.[0];
+          if (typeof firstDef === "string" && firstDef.trim()) {
+            defLines.push(pos ? `(${pos}) ${firstDef.trim()}` : firstDef.trim());
+          }
+        }
+        if (defLines.length > 0) {
+          entries.push({
+            word: cleanWord,
+            definition: defLines.join(" • "),
+            sourceLang,
+            targetLang: sourceLang,
+            dictionaryName: isAr
+              ? "المعجم اللغوي (AR–AR)"
+              : "Lexicon Definitions (EN–EN)",
+          });
+        }
+      }
+
+      // Fallback to direct translation if neither bd nor md returned structured senses
+      if (entries.length === 0 && Array.isArray(gData?.[0])) {
+        const direct = gData[0]
+          .map((c: unknown) => (Array.isArray(c) ? String(c[0] || "") : ""))
+          .join("")
+          .trim();
+        if (direct && direct.toLowerCase() !== cleanWord.toLowerCase()) {
+          entries.push({
+            word: cleanWord,
+            definition: direct,
+            sourceLang,
+            targetLang,
+            dictionaryName: isAr
+              ? "Google Dictionary (AR–EN)"
+              : "Google Dictionary (EN–AR)",
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Google dictionary lookup failed:", err);
+  }
+
+  // 2. Enrich English words with Free Dictionary API (phonetics + detailed definitions)
+  if (!isAr) {
+    try {
       const res = await fetch(
         `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(
           cleanWord.toLowerCase()
@@ -43,6 +123,7 @@ export async function GET(request: NextRequest) {
       if (res.ok) {
         const data = await res.json();
         const first = Array.isArray(data) ? data[0] : null;
+        const phonetic = first?.phonetic ? `[${first.phonetic}] ` : "";
         const meanings = Array.isArray(first?.meanings) ? first.meanings : [];
         const defs: string[] = [];
         for (const m of meanings.slice(0, 3)) {
@@ -53,98 +134,16 @@ export async function GET(request: NextRequest) {
         if (defs.length > 0) {
           entries.push({
             word: first?.word || cleanWord,
-            definition: defs.join(" • "),
+            definition: `${phonetic}${defs.join(" • ")}`,
             sourceLang: "en",
             targetLang: "en",
             dictionaryName: "Free Dictionary (EN–EN)",
           });
         }
       }
-    } else {
-      // 2. Arabic: Query Wiktionary REST API (Arabic & English Wiktionary)
-      const candidates = [cleanWord, normalizeArabic(cleanWord)];
-      const stripped = normalizeArabic(cleanWord).replace(/^(وال|بال|فال|كال|لل|ال)/, "");
-      if (stripped && stripped.length >= 2 && !candidates.includes(stripped)) {
-        candidates.push(stripped);
-      }
-
-      for (const candidate of candidates) {
-        // English Wiktionary REST definition (often has clean Arabic->English definitions)
-        try {
-          const enWikt = await fetch(
-            `https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(
-              candidate
-            )}`,
-            {
-              headers: { "User-Agent": "MaktabaEpubReader/1.0" },
-              cache: "no-store",
-            }
-          );
-          if (enWikt.ok) {
-            const wData = await enWikt.json();
-            const arSection = Array.isArray(wData?.ar) ? wData.ar : [];
-            const defs: string[] = [];
-            for (const sec of arSection.slice(0, 2)) {
-              const pos = sec.partOfSpeech ? `(${sec.partOfSpeech}) ` : "";
-              const d = sec.definitions?.[0]?.definition;
-              if (d) defs.push(`${pos}${stripHtmlTags(d)}`);
-            }
-            if (defs.length > 0) {
-              entries.push({
-                word: candidate,
-                definition: defs.join(" • "),
-                sourceLang: "ar",
-                targetLang: "en",
-                dictionaryName: "Wiktionary (AR–EN)",
-              });
-            }
-          }
-        } catch {
-          // ignore
-        }
-
-        // Arabic Wiktionary extract (AR->AR)
-        try {
-          const arWikt = await fetch(
-            `https://ar.wiktionary.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&format=json&titles=${encodeURIComponent(
-              candidate
-            )}`,
-            {
-              headers: { "User-Agent": "MaktabaEpubReader/1.0" },
-              cache: "no-store",
-            }
-          );
-          if (arWikt.ok) {
-            const arData = await arWikt.json();
-            const pages = arData?.query?.pages || {};
-            const firstPage = Object.values(pages)[0] as
-              | { extract?: string; missing?: string }
-              | undefined;
-            if (firstPage && !("missing" in firstPage) && firstPage.extract) {
-              const cleanExtract = firstPage.extract
-                .replace(/\s+/g, " ")
-                .trim()
-                .slice(0, 320);
-              if (cleanExtract) {
-                entries.push({
-                  word: candidate,
-                  definition: cleanExtract,
-                  sourceLang: "ar",
-                  targetLang: "ar",
-                  dictionaryName: "ويكاموس العربي (AR–AR)",
-                });
-              }
-            }
-          }
-        } catch {
-          // ignore
-        }
-
-        if (entries.length > 0) break;
-      }
+    } catch {
+      // ignore
     }
-  } catch (err) {
-    console.warn("Live dictionary lookup error:", err);
   }
 
   return NextResponse.json({ entries });
