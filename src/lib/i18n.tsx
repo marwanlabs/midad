@@ -8,7 +8,7 @@ const LANG_KEY = "maktaba-ui-lang";
 
 const TRANSLATIONS: Record<UiLang, Record<string, string>> = {
   en: {
-    appName: "Maktaba",
+    appName: "Midad",
     library: "Library",
     vocabulary: "Vocabulary",
     vocabShort: "Vocab",
@@ -59,7 +59,7 @@ const TRANSLATIONS: Record<UiLang, Record<string, string>> = {
     uploadDict: "Upload Custom Dictionary",
   },
   ar: {
-    appName: "مكتبة",
+    appName: "مداد",
     library: "المكتبة",
     vocabulary: "المفردات",
     vocabShort: "المفردات",

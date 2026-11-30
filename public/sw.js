@@ -1,4 +1,4 @@
-const CACHE_NAME = "maktaba-pwa-v2";
+const CACHE_NAME = "midad-pwa-v3";
 const SHELL_ASSETS = ["/", "/vocabulary", "/settings", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

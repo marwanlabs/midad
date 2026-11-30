@@ -308,7 +308,7 @@ export function CommandPalette() {
           {canInstall && (
             <CommandItem onSelect={() => run(() => installPwa())}>
               <Download className="h-4 w-4" />
-              <span>Install Maktaba PWA App</span>
+              <span>Install Midad PWA App</span>
             </CommandItem>
           )}
         </CommandGroup>

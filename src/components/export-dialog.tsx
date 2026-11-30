@@ -33,7 +33,7 @@ export function ExportDialog({ trigger }: { trigger?: React.ReactNode }) {
       const a = document.createElement("a");
       a.href = downloadUrl;
       const ext = format === "csv" ? "csv" : format === "json" ? "json" : "md";
-      a.download = `maktaba-${scope}-${new Date().toISOString().slice(0, 10)}.${ext}`;
+      a.download = `midad-${scope}-${new Date().toISOString().slice(0, 10)}.${ext}`;
       document.body.appendChild(a);
       a.click();
       a.remove();

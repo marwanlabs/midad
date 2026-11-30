@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Maktaba — Personal EPUB Reader & Vocabulary Builder",
-  "short_name": "Maktaba",
+  "name": "Midad — Personal EPUB Reader & Vocabulary Builder",
+  "short_name": "Midad",
   "description": "Self-hosted, offline-first EPUB Reader with Arabic/English RTL support, offline dictionaries, and vocabulary builder.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#0f1115",
-  "theme_color": "#1e293b",
+  "background_color": "#070910",
+  "theme_color": "#0d111d",
   "orientation": "any",
   "categories": ["books", "education"],
   "icons": [

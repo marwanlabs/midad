@@ -89,7 +89,7 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
     const choice = await installPrompt.userChoice;
     if (choice.outcome === "accepted") {
       setInstallPrompt(null);
-      toast.success("Maktaba installed!");
+      toast.success("Midad installed!");
     }
   }
 

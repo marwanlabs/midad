@@ -23,7 +23,7 @@ const amiri = Amiri({
 });
 
 export const metadata: Metadata = {
-  title: "Maktaba — Personal EPUB Reader & Vocabulary Builder",
+  title: "Midad — Personal EPUB Reader & Vocabulary Builder",
   description:
     "Self-hosted, mobile-first EPUB Reader with Arabic/English RTL support, offline dictionary, and vocabulary builder.",
   manifest: "/manifest.json",
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Maktaba",
+    title: "Midad",
   },
 };
 
