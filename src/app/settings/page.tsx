@@ -1,17 +1,34 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookA, Check, Globe, Palette, Sparkles } from "lucide-react";
+import {
+  BookA,
+  Check,
+  Globe,
+  Monitor,
+  Palette,
+  Smartphone,
+  Sparkles,
+  Tablet,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { DictionaryManagerDialog } from "@/components/dictionary-manager-dialog";
 import { APP_THEMES, useAppTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/lib/i18n";
+import {
+  formatRelativeTime,
+  getOrCreateDeviceIdentity,
+  registerDeviceWithServer,
+  type DeviceIdentity,
+} from "@/lib/device-identity";
 import {
   DEFAULT_APP_SETTINGS,
   loadAppSettings,
@@ -21,16 +38,87 @@ import {
 } from "@/lib/reader-settings";
 import { getDictionaryCount } from "@/lib/dictionary-db";
 
+interface SyncedDeviceItem {
+  id: string;
+  name: string;
+  platform: string;
+  lastSeenAt: string;
+  latestProgress: {
+    bookId: string;
+    bookTitle: string;
+    bookAuthor: string | null;
+    currentCfi: string;
+    progressPercentage: number;
+    updatedAt: string;
+  } | null;
+}
+
 export default function SettingsPage() {
   const { lang, setLang, t } = useI18n();
   const { theme, setTheme } = useAppTheme();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [dictCount, setDictCount] = useState(0);
+  const [device, setDevice] = useState<DeviceIdentity | null>(null);
+  const [deviceNameInput, setDeviceNameInput] = useState("");
+  const [savingDevice, setSavingDevice] = useState(false);
+  const [syncedDevices, setSyncedDevices] = useState<SyncedDeviceItem[]>([]);
+
+  async function loadDevices() {
+    try {
+      const res = await fetch("/api/devices");
+      if (res.ok) {
+        const data = await res.json();
+        setSyncedDevices((data.devices || []) as SyncedDeviceItem[]);
+      }
+    } catch {
+      // ignore offline
+    }
+  }
 
   useEffect(() => {
     setSettings(loadAppSettings());
     getDictionaryCount().then(setDictCount).catch(() => {});
+    const identity = getOrCreateDeviceIdentity();
+    setDevice(identity);
+    setDeviceNameInput(identity.deviceName);
+    registerDeviceWithServer()
+      .then(() => loadDevices())
+      .catch(() => {});
   }, []);
+
+  async function handleSaveDeviceName() {
+    const trimmed = deviceNameInput.trim();
+    if (!trimmed) {
+      toast.error("Please enter a device name");
+      return;
+    }
+    setSavingDevice(true);
+    try {
+      const updated = await registerDeviceWithServer(trimmed);
+      setDevice(updated);
+      setDeviceNameInput(updated.deviceName);
+      await loadDevices();
+      toast.success(`Device renamed to "${updated.deviceName}"`);
+    } catch {
+      toast.error("Failed to save device name");
+    } finally {
+      setSavingDevice(false);
+    }
+  }
+
+  async function handleRemoveDevice(targetId: string, targetName: string) {
+    try {
+      const res = await fetch(
+        `/api/devices?deviceId=${encodeURIComponent(targetId)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) throw new Error();
+      setSyncedDevices((prev) => prev.filter((d) => d.id !== targetId));
+      toast.success(`Removed "${targetName}"`);
+    } catch {
+      toast.error("Failed to remove device");
+    }
+  }
 
   function updateSettings(patch: Partial<AppSettings>) {
     const next = { ...settings, ...patch };
@@ -50,6 +138,107 @@ export default function SettingsPage() {
             Customize language, appearance, auto-saved vocabulary rules, and offline dictionaries.
           </p>
         </div>
+
+        {/* This Device & Synced Devices */}
+        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs">
+          <div>
+            <div className="flex items-center gap-2 font-semibold">
+              <Smartphone className="h-4 w-4 text-primary" />
+              <h2>This Device &amp; Synced Devices</h2>
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Name this device so Whispersync and Continue Reading show where you last read.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              value={deviceNameInput}
+              onChange={(e) => setDeviceNameInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSaveDeviceName();
+              }}
+              placeholder="e.g., Maro's iPhone, Work Laptop"
+              maxLength={100}
+              className="flex-1"
+            />
+            <Button
+              size="sm"
+              onClick={handleSaveDeviceName}
+              disabled={savingDevice || !deviceNameInput.trim()}
+              className="shrink-0"
+            >
+              {savingDevice ? "Saving..." : "Save Name"}
+            </Button>
+          </div>
+
+          {syncedDevices.length > 0 && (
+            <>
+              <Separator />
+              <div className="space-y-2">
+                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  Synced Devices ({syncedDevices.length})
+                </p>
+                <div className="space-y-2">
+                  {syncedDevices.map((item) => {
+                    const isCurrent = device?.deviceId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 rounded-xl border bg-background/60 px-3 py-2.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {item.platform === "tablet" ? (
+                            <Tablet className="h-4 w-4 shrink-0 text-primary" />
+                          ) : item.platform === "desktop" ? (
+                            <Monitor className="h-4 w-4 shrink-0 text-primary" />
+                          ) : (
+                            <Smartphone className="h-4 w-4 shrink-0 text-primary" />
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-medium">
+                                {item.name}
+                              </span>
+                              {isCurrent && (
+                                <Badge variant="secondary" className="text-[10px]">
+                                  This device
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {item.latestProgress ? (
+                                <>
+                                  {item.latestProgress.bookTitle} •{" "}
+                                  {Math.round(item.latestProgress.progressPercentage)}% •{" "}
+                                  {formatRelativeTime(item.latestProgress.updatedAt)}
+                                </>
+                              ) : (
+                                <>Active {formatRelativeTime(item.lastSeenAt)}</>
+                              )}
+                            </p>
+                          </div>
+                        </div>
+
+                        {!isCurrent && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                            onClick={() => handleRemoveDevice(item.id, item.name)}
+                            aria-label={`Remove ${item.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+        </section>
 
         {/* Interface Language & App Theme */}
         <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs">

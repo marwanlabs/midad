@@ -18,11 +18,12 @@ model Book {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  contents    BookContent[]
-  progress    ReadingProgress?
-  annotations Annotation[]
-  vocabulary  VocabularyBuilder[]
-  bookmarks   Bookmark[]
+  contents         BookContent[]
+  progress         ReadingProgress?
+  deviceProgresses DeviceReadingProgress[]
+  annotations      Annotation[]
+  vocabulary       VocabularyBuilder[]
+  bookmarks        Bookmark[]
 
   @@map("books")
 }
@@ -102,4 +103,36 @@ model Bookmark {
 
   @@index([bookId], map: "idx_bookmarks_book")
   @@map("bookmarks")
+}
+
+model Device {
+  id         String   @id @db.VarChar(64)
+  userId     String   @default("local-user") @map("user_id") @db.VarChar(255)
+  name       String   @db.VarChar(100)
+  platform   String?  @db.VarChar(50)
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  progresses DeviceReadingProgress[]
+
+  @@index([userId], map: "idx_devices_user")
+  @@map("devices")
+}
+
+model DeviceReadingProgress {
+  id                 String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookId             String   @map("book_id") @db.Uuid
+  deviceId           String   @map("device_id") @db.VarChar(64)
+  currentCfi         String   @map("current_cfi") @db.Text
+  progressPercentage Decimal? @default(0.00) @map("progress_percentage") @db.Decimal(5, 2)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book   Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([bookId, deviceId], map: "uq_device_reading_progress_book_device")
+  @@index([deviceId, updatedAt], map: "idx_device_progress_device_updated")
+  @@map("device_reading_progress")
 }

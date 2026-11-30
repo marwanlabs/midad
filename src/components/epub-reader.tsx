@@ -28,7 +28,9 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Monitor,
   Smartphone,
+  Tablet,
   Sparkles,
   Trash2,
   Type,
@@ -72,6 +74,7 @@ import {
   type ResolvedFootnote,
 } from "@/lib/epub-footnotes";
 import { DEFAULT_TYPOGRAPHY, loadAppSettings } from "@/lib/reader-settings";
+import { getOrCreateDeviceIdentity } from "@/lib/device-identity";
 import { isArabicText, normalizeArabic } from "@/lib/utils";
 
 type ReaderTheme =
@@ -97,12 +100,22 @@ interface AnnotationRecord {
   colorCode: string | null;
 }
 
+interface DeviceProgressRecord {
+  deviceId: string;
+  deviceName: string;
+  platform: string;
+  currentCfi: string;
+  progressPercentage: number;
+  updatedAt: string;
+}
+
 interface BookMeta {
   id: string;
   title: string;
   author: string | null;
   language: string;
   progress: { currentCfi: string; progressPercentage: number } | null;
+  deviceProgresses?: DeviceProgressRecord[];
   annotations: AnnotationRecord[];
 }
 
@@ -405,6 +418,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
     remoteCfi: string;
     remotePct: number;
     localPct: number;
+    deviceName: string;
+    platform: string;
   } | null>(null);
 
   // Drawers
@@ -735,10 +750,14 @@ export function EpubReader({ bookId }: { bookId: string }) {
       }
       if (progressTimerRef.current) clearTimeout(progressTimerRef.current);
       progressTimerRef.current = setTimeout(() => {
+        const device = getOrCreateDeviceIdentity();
         const payload = {
           bookId,
           currentCfi: cfi,
           progressPercentage: pct,
+          deviceId: device.deviceId,
+          deviceName: device.deviceName,
+          platform: device.platform,
         };
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           enqueueSync("progress", payload);
@@ -1056,21 +1075,47 @@ export function EpubReader({ bookId }: { bookId: string }) {
           // ignore
         }
 
-        // Cross-Device Whispersync check: compare this device's saved position vs PostgreSQL remote position
+        // Cross-Device Whispersync check: compare this device's saved position vs other named devices
+        const currentDevice = getOrCreateDeviceIdentity();
+        const otherDeviceProgress = (bookMeta.deviceProgresses || []).find(
+          (dp) => dp.deviceId !== currentDevice.deviceId && dp.currentCfi
+        );
         const remoteProgress = bookMeta.progress;
-        if (
-          !initialCfiParam &&
-          localDeviceProgress &&
-          remoteProgress &&
-          remoteProgress.currentCfi &&
-          remoteProgress.currentCfi !== localDeviceProgress.cfi &&
-          Math.abs(Math.round(remoteProgress.progressPercentage) - Math.round(localDeviceProgress.pct)) >= 2
-        ) {
-          setRemoteSyncPrompt({
-            remoteCfi: remoteProgress.currentCfi,
-            remotePct: Math.round(remoteProgress.progressPercentage),
-            localPct: Math.round(localDeviceProgress.pct),
-          });
+
+        if (!initialCfiParam && localDeviceProgress) {
+          if (
+            otherDeviceProgress &&
+            otherDeviceProgress.currentCfi !== localDeviceProgress.cfi &&
+            Math.abs(
+              Math.round(otherDeviceProgress.progressPercentage) -
+                Math.round(localDeviceProgress.pct)
+            ) >= 1
+          ) {
+            setRemoteSyncPrompt({
+              remoteCfi: otherDeviceProgress.currentCfi,
+              remotePct: Math.round(otherDeviceProgress.progressPercentage),
+              localPct: Math.round(localDeviceProgress.pct),
+              deviceName: otherDeviceProgress.deviceName,
+              platform: otherDeviceProgress.platform || "desktop",
+            });
+          } else if (
+            !otherDeviceProgress &&
+            remoteProgress &&
+            remoteProgress.currentCfi &&
+            remoteProgress.currentCfi !== localDeviceProgress.cfi &&
+            Math.abs(
+              Math.round(remoteProgress.progressPercentage) -
+                Math.round(localDeviceProgress.pct)
+            ) >= 2
+          ) {
+            setRemoteSyncPrompt({
+              remoteCfi: remoteProgress.currentCfi,
+              remotePct: Math.round(remoteProgress.progressPercentage),
+              localPct: Math.round(localDeviceProgress.pct),
+              deviceName: "Other device",
+              platform: "mobile",
+            });
+          }
         }
 
         const initialPct = Math.round(
@@ -1807,9 +1852,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
           style={{ backgroundColor: colors.surface, borderColor: colors.border }}
         >
           <div className="flex min-w-0 items-center gap-2">
-            <Smartphone className="h-4 w-4 shrink-0 text-primary" />
+            {remoteSyncPrompt.platform === "tablet" ? (
+              <Tablet className="h-4 w-4 shrink-0 text-primary" />
+            ) : remoteSyncPrompt.platform === "desktop" ? (
+              <Monitor className="h-4 w-4 shrink-0 text-primary" />
+            ) : (
+              <Smartphone className="h-4 w-4 shrink-0 text-primary" />
+            )}
             <span className="truncate">
-              Other device is at <strong>{remoteSyncPrompt.remotePct}%</strong> (here:{" "}
+              <strong>{remoteSyncPrompt.deviceName}</strong> is at{" "}
+              <strong>{remoteSyncPrompt.remotePct}%</strong> (here:{" "}
               {remoteSyncPrompt.localPct}%)
             </span>
           </div>
@@ -1821,8 +1873,11 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 renditionRef.current?.display(remoteSyncPrompt.remoteCfi);
                 setProgressPct(remoteSyncPrompt.remotePct);
                 progressPctRef.current = remoteSyncPrompt.remotePct;
+                syncProgress(remoteSyncPrompt.remoteCfi, remoteSyncPrompt.remotePct);
                 setRemoteSyncPrompt(null);
-                toast.success(`Synced to ${remoteSyncPrompt.remotePct}%`);
+                toast.success(
+                  `Synced to ${remoteSyncPrompt.deviceName} (${remoteSyncPrompt.remotePct}%)`
+                );
               }}
             >
               Jump to {remoteSyncPrompt.remotePct}%

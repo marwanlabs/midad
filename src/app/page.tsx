@@ -9,9 +9,12 @@ import {
   CheckCircle2,
   CloudDownload,
   Loader2,
+  Monitor,
   MoreVertical,
   Play,
   Search,
+  Smartphone,
+  Tablet,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -29,12 +32,37 @@ import {
 import { syncDictionariesToIndexedDB } from "@/lib/dictionary-db";
 import { useI18n } from "@/lib/i18n";
 import {
+  DEVICE_NAME_CHANGED_EVENT,
+  formatRelativeTime,
+  getOrCreateDeviceIdentity,
+  registerDeviceWithServer,
+  type DeviceIdentity,
+} from "@/lib/device-identity";
+import {
   cacheBooksList,
   downloadBookOffline,
   getCachedBooksList,
   listOfflineBookIds,
   removeOfflineBook,
 } from "@/lib/offline-store";
+
+interface DeviceContinueEntry {
+  deviceId: string;
+  deviceName: string;
+  platform: string;
+  bookId: string;
+  title: string;
+  author: string | null;
+  hasCover: boolean;
+  currentCfi: string;
+  progressPercentage: number;
+  updatedAt: string;
+}
+
+interface ContinueReadingState {
+  thisDevice: DeviceContinueEntry | null;
+  otherDevices: DeviceContinueEntry[];
+}
 
 interface BookItem {
   id: string;
@@ -71,6 +99,11 @@ export default function LibraryPage() {
   const { t } = useI18n();
   const shouldReduceMotion = useReducedMotion();
   const [books, setBooks] = useState<BookItem[]>([]);
+  const [device, setDevice] = useState<DeviceIdentity | null>(null);
+  const [continueReading, setContinueReading] = useState<ContinueReadingState>({
+    thisDevice: null,
+    otherDevices: [],
+  });
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -80,14 +113,22 @@ export default function LibraryPage() {
 
   const fetchBooks = useCallback(async () => {
     try {
+      const identity = getOrCreateDeviceIdentity();
+      setDevice(identity);
+
       const savedIds = await listOfflineBookIds();
       setOfflineIds(new Set(savedIds));
 
-      const res = await fetch("/api/books");
+      const res = await fetch(
+        `/api/books?deviceId=${encodeURIComponent(identity.deviceId)}`
+      );
       if (res.ok) {
         const data = await res.json();
         const list = (data.books || []) as BookItem[];
         setBooks(list);
+        if (data.continueReading) {
+          setContinueReading(data.continueReading as ContinueReadingState);
+        }
         await cacheBooksList(list);
         return;
       }
@@ -111,8 +152,17 @@ export default function LibraryPage() {
   }, []);
 
   useEffect(() => {
+    registerDeviceWithServer().catch(() => {});
     fetchBooks();
     syncDictionariesToIndexedDB().catch(() => {});
+
+    const onDeviceNameChanged = () => {
+      setDevice(getOrCreateDeviceIdentity());
+    };
+    window.addEventListener(DEVICE_NAME_CHANGED_EVENT, onDeviceNameChanged);
+    return () => {
+      window.removeEventListener(DEVICE_NAME_CHANGED_EVENT, onDeviceNameChanged);
+    };
   }, [fetchBooks]);
 
   async function handleToggleOffline(book: BookItem) {
@@ -192,52 +242,160 @@ export default function LibraryPage() {
           </div>
         </div>
 
-        {/* Continue Reading Hero Card */}
-        {!loading && continueBook && (
-          <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center">
-            <div className="flex min-w-0 items-center gap-3.5">
-              <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg border bg-muted">
-                {continueBook.hasCover ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={`/api/books/${continueBook.id}/cover`}
-                    alt={continueBook.title}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div
-                    className={`flex h-full w-full items-center justify-center bg-gradient-to-br ${getCoverPalette(continueBook.title).bg} p-1 text-center text-[9px] font-serif text-white`}
-                  >
-                    ✦
+        {/* Continue Reading Hero Section (This Device + Newer Other Devices) */}
+        {!loading && (continueReading.thisDevice || continueBook) && (
+          <div className="mb-6 space-y-3">
+            {(() => {
+              const primary = continueReading.thisDevice
+                ? {
+                    bookId: continueReading.thisDevice.bookId,
+                    title: continueReading.thisDevice.title,
+                    author: continueReading.thisDevice.author,
+                    hasCover: continueReading.thisDevice.hasCover,
+                    pct: Math.round(continueReading.thisDevice.progressPercentage),
+                    href: `/read/${continueReading.thisDevice.bookId}`,
+                  }
+                : continueBook
+                  ? {
+                      bookId: continueBook.id,
+                      title: continueBook.title,
+                      author: continueBook.author,
+                      hasCover: continueBook.hasCover,
+                      pct: Math.round(continueBook.progress?.progressPercentage ?? 0),
+                      href: `/read/${continueBook.id}`,
+                    }
+                  : null;
+
+              if (!primary) return null;
+
+              return (
+                <div className="flex flex-col justify-between gap-4 rounded-2xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <div className="h-16 w-12 shrink-0 overflow-hidden rounded-lg border bg-muted">
+                      {primary.hasCover ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={`/api/books/${primary.bookId}/cover`}
+                          alt={primary.title}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div
+                          className={`flex h-full w-full items-center justify-center bg-gradient-to-br ${getCoverPalette(primary.title).bg} p-1 text-center text-[9px] font-serif text-white`}
+                        >
+                          ✦
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                          Continue Reading
+                        </span>
+                        {device && (
+                          <Link
+                            href="/settings"
+                            className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                            title="Rename this device in Settings"
+                          >
+                            {device.platform === "tablet" ? (
+                              <Tablet className="h-2.5 w-2.5" />
+                            ) : device.platform === "desktop" ? (
+                              <Monitor className="h-2.5 w-2.5" />
+                            ) : (
+                              <Smartphone className="h-2.5 w-2.5" />
+                            )}
+                            {device.deviceName}
+                          </Link>
+                        )}
+                      </div>
+                      <h2 className="truncate text-base font-semibold" dir="auto">
+                        {primary.title}
+                      </h2>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                        {primary.author && (
+                          <span className="truncate" dir="auto">
+                            {primary.author}
+                          </span>
+                        )}
+                        <span>•</span>
+                        <span className="font-medium tabular-nums">{primary.pct}%</span>
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                  Continue Reading
-                </span>
-                <h2 className="truncate text-base font-semibold" dir="auto">
-                  {continueBook.title}
-                </h2>
-                <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  {continueBook.author && (
-                    <span className="truncate" dir="auto">
-                      {continueBook.author}
-                    </span>
-                  )}
-                  <span>•</span>
-                  <span className="font-medium tabular-nums">
-                    {Math.round(continueBook.progress?.progressPercentage ?? 0)}%
-                  </span>
+                  <Button asChild size="sm" className="shrink-0">
+                    <Link href={primary.href}>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      Resume Reading
+                    </Link>
+                  </Button>
                 </div>
+              );
+            })()}
+
+            {/* Other Devices with Newer Reading Activity */}
+            {continueReading.otherDevices.map((other) => (
+              <div
+                key={`${other.deviceId}-${other.bookId}`}
+                className="flex flex-col justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/[0.03] p-3.5 shadow-xs sm:flex-row sm:items-center"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="h-14 w-10 shrink-0 overflow-hidden rounded-lg border bg-muted">
+                    {other.hasCover ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`/api/books/${other.bookId}/cover`}
+                        alt={other.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div
+                        className={`flex h-full w-full items-center justify-center bg-gradient-to-br ${getCoverPalette(other.title).bg} p-1 text-center text-[9px] font-serif text-white`}
+                      >
+                        ✦
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-primary">
+                      {other.platform === "tablet" ? (
+                        <Tablet className="h-3 w-3 shrink-0" />
+                      ) : other.platform === "desktop" ? (
+                        <Monitor className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <Smartphone className="h-3 w-3 shrink-0" />
+                      )}
+                      <span>Continue from {other.deviceName}</span>
+                      <span className="text-muted-foreground">
+                        • {formatRelativeTime(other.updatedAt)}
+                      </span>
+                    </div>
+                    <h3 className="truncate text-sm font-semibold" dir="auto">
+                      {other.title}
+                    </h3>
+                    <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+                      {other.author && (
+                        <span className="truncate" dir="auto">
+                          {other.author}
+                        </span>
+                      )}
+                      <span>•</span>
+                      <span className="font-medium tabular-nums">
+                        {Math.round(other.progressPercentage)}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <Button asChild size="sm" variant="secondary" className="shrink-0">
+                  <Link
+                    href={`/read/${other.bookId}?cfi=${encodeURIComponent(other.currentCfi)}`}
+                  >
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    Resume at {Math.round(other.progressPercentage)}%
+                  </Link>
+                </Button>
               </div>
-            </div>
-            <Button asChild size="sm" className="shrink-0">
-              <Link href={`/read/${continueBook.id}`}>
-                <Play className="h-3.5 w-3.5 fill-current" />
-                Resume Reading
-              </Link>
-            </Button>
+            ))}
           </div>
         )}
 

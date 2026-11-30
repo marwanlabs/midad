@@ -14,6 +14,18 @@ export async function GET(
       where: { id, userId },
       include: {
         progress: true,
+        deviceProgresses: {
+          orderBy: { updatedAt: "desc" },
+          include: {
+            device: {
+              select: {
+                id: true,
+                name: true,
+                platform: true,
+              },
+            },
+          },
+        },
         annotations: { orderBy: { createdAt: "desc" } },
       },
     });
@@ -33,8 +45,17 @@ export async function GET(
           ? {
               currentCfi: book.progress.currentCfi,
               progressPercentage: Number(book.progress.progressPercentage ?? 0),
+              updatedAt: book.progress.updatedAt,
             }
           : null,
+        deviceProgresses: book.deviceProgresses.map((dp) => ({
+          deviceId: dp.deviceId,
+          deviceName: dp.device.name,
+          platform: dp.device.platform || "desktop",
+          currentCfi: dp.currentCfi,
+          progressPercentage: Number(dp.progressPercentage ?? 0),
+          updatedAt: dp.updatedAt,
+        })),
         annotations: book.annotations,
       },
     });
