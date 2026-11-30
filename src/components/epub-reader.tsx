@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import NumberFlow from "@number-flow/react";
+import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import ePub, { type Book, type NavItem, type Rendition } from "epubjs";
 import {
   ArrowLeft,
@@ -149,6 +150,11 @@ const HIGHLIGHT_COLORS: Record<string, string> = {
 
 const PREFS_KEY = "maktaba-reader-prefs";
 
+const ARABIC_FONT_PREVIEW = "اقرأ باسم ربك الذي خلق — القراءة غذاء الروح";
+const ENGLISH_FONT_PREVIEW = "The quick brown fox jumps over the lazy dog";
+
+type PageTurnStyle = "flip" | "slide" | "none";
+
 interface SavedPrefs {
   theme: ReaderTheme;
   fontSize: number;
@@ -158,6 +164,7 @@ interface SavedPrefs {
   letterSpacing: number;
   margin: number;
   flow: "paginated" | "scrolled-doc";
+  pageTurnStyle: PageTurnStyle;
 }
 
 function readSavedPrefsSync(): SavedPrefs {
@@ -170,6 +177,7 @@ function readSavedPrefsSync(): SavedPrefs {
     letterSpacing: DEFAULT_TYPOGRAPHY.letterSpacing,
     margin: DEFAULT_TYPOGRAPHY.margin,
     flow: "paginated",
+    pageTurnStyle: "flip",
   };
   if (typeof window === "undefined") return defaults;
   try {
@@ -185,6 +193,10 @@ function readSavedPrefsSync(): SavedPrefs {
       letterSpacing: typeof p.letterSpacing === "number" ? p.letterSpacing : defaults.letterSpacing,
       margin: typeof p.margin === "number" ? p.margin : defaults.margin,
       flow: p.flow === "scrolled-doc" ? "scrolled-doc" : "paginated",
+      pageTurnStyle:
+        p.pageTurnStyle === "slide" || p.pageTurnStyle === "none"
+          ? p.pageTurnStyle
+          : "flip",
     };
   } catch {
     return defaults;
@@ -315,6 +327,22 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [isRtlBook, setIsRtlBook] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
   const [pageAnim, setPageAnim] = useState<"left" | "right" | null>(null);
+  const [flipState, setFlipState] = useState<{
+    spine: "left" | "right";
+    direction: "next" | "prev";
+  } | null>(null);
+  const flipAngle = useMotionValue(0);
+  const flipShadowOpacity = useTransform(
+    flipAngle,
+    [-180, -90, 0, 90, 180],
+    [0, 0.44, 0, 0.44, 0]
+  );
+  const flipCreaseOpacity = useTransform(
+    flipAngle,
+    [-180, -90, 0, 90, 180],
+    [0, 0.24, 0, 0.24, 0]
+  );
+  const flipAnimatingRef = useRef(false);
   const [showHud, setShowHud] = useState(true);
   const [toc, setToc] = useState<NavItem[]>([]);
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
@@ -345,6 +373,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
   // Full Google Fonts Catalog
   const [fontSearch, setFontSearch] = useState("");
   const [fontSubset, setFontSubset] = useState<"all" | "arabic" | "latin">("all");
+  const fontSubsetInitializedRef = useRef(false);
+  const [hoveredFont, setHoveredFont] = useState<string | null>(null);
   const [fontCatalog, setFontCatalog] = useState<GoogleFontItem[]>([]);
   const [fontsLoading, setFontsLoading] = useState(false);
   const [totalFontsCount, setTotalFontsCount] = useState<number>(0);
@@ -384,6 +414,13 @@ export function EpubReader({ bookId }: { bookId: string }) {
     isRtlBookRef.current = isRtlBook;
   }, [isRtlBook]);
 
+  // Auto-select Arabic or Latin font subset matching the current book when opening Typography
+  useEffect(() => {
+    if (!typoOpen || fontSubsetInitializedRef.current) return;
+    fontSubsetInitializedRef.current = true;
+    setFontSubset(isRtlBook ? "arabic" : "latin");
+  }, [typoOpen, isRtlBook]);
+
   // Live Google Fonts catalog search
   useEffect(() => {
     if (!typoOpen) return;
@@ -416,6 +453,44 @@ export function EpubReader({ bookId }: { bookId: string }) {
       controller.abort();
     };
   }, [typoOpen, fontSearch, fontSubset]);
+
+  const useArabicFontPreview =
+    fontSubset === "arabic" || (fontSubset === "all" && isRtlBook);
+  const fontPreviewSample = useArabicFontPreview
+    ? ARABIC_FONT_PREVIEW
+    : ENGLISH_FONT_PREVIEW;
+
+  // Batch-load lightweight (&text= subsetted) Google Fonts for visible picker rows + selected font
+  useEffect(() => {
+    if (!typoOpen) return;
+    const families = new Set<string>();
+    if (prefs.googleFont) families.add(prefs.googleFont);
+    if (hoveredFont) families.add(hoveredFont);
+    for (const f of fontCatalog.slice(0, 24)) {
+      families.add(f.family);
+    }
+    if (families.size === 0) return;
+
+    const familyParams = Array.from(families)
+      .map((f) => `family=${encodeURIComponent(f).replace(/%20/g, "+")}`)
+      .join("&");
+    const href = `https://fonts.googleapis.com/css2?${familyParams}&text=${encodeURIComponent(
+      fontPreviewSample
+    )}&display=swap`;
+
+    let linkEl = document.getElementById(
+      "maktaba-font-previews"
+    ) as HTMLLinkElement | null;
+    if (!linkEl) {
+      linkEl = document.createElement("link");
+      linkEl.id = "maktaba-font-previews";
+      linkEl.rel = "stylesheet";
+      document.head.appendChild(linkEl);
+    }
+    if (linkEl.href !== href) {
+      linkEl.href = href;
+    }
+  }, [typoOpen, fontCatalog, prefs.googleFont, hoveredFont, fontPreviewSample]);
 
   function updatePref<K extends keyof SavedPrefs>(key: K, value: SavedPrefs[K]) {
     setPrefs((prev) => ({ ...prev, [key]: value }));
@@ -490,22 +565,73 @@ export function EpubReader({ bookId }: { bookId: string }) {
     return () => clearTimeout(timer);
   }, [prefs, reapplyHighlights]);
 
-  // Smooth animated page turn respecting RTL vs LTR
-  const turnPage = useCallback((direction: "next" | "prev") => {
-    const rendition = renditionRef.current;
-    if (!rendition) return;
+  // Smooth animated page turn respecting RTL vs LTR and user's Page Turn style
+  const turnPage = useCallback(
+    (direction: "next" | "prev") => {
+      const rendition = renditionRef.current;
+      if (!rendition) return;
 
-    const rtl = isRtlBookRef.current;
-    // Visual slide direction
-    const slideDir: "left" | "right" =
-      direction === "next" ? (rtl ? "right" : "left") : rtl ? "left" : "right";
+      const rtl = isRtlBookRef.current;
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const style = prefersReduced ? "none" : prefsRef.current.pageTurnStyle || "flip";
 
-    setPageAnim(slideDir);
-    if (direction === "next") rendition.next();
-    else rendition.prev();
+      if (style === "none" || prefsRef.current.flow !== "paginated") {
+        if (direction === "next") rendition.next();
+        else rendition.prev();
+        return;
+      }
 
-    setTimeout(() => setPageAnim(null), 190);
-  }, []);
+      if (style === "slide") {
+        const slideDir: "left" | "right" =
+          direction === "next" ? (rtl ? "right" : "left") : rtl ? "left" : "right";
+        setPageAnim(slideDir);
+        if (direction === "next") rendition.next();
+        else rendition.prev();
+        setTimeout(() => setPageAnim(null), 190);
+        return;
+      }
+
+      // Real 3D Book Flip animation hinged at the spine (right spine for RTL, left spine for LTR)
+      if (flipAnimatingRef.current) {
+        if (direction === "next") rendition.next();
+        else rendition.prev();
+        return;
+      }
+      flipAnimatingRef.current = true;
+      const spine: "left" | "right" = rtl ? "right" : "left";
+      const fullAngle = rtl ? 180 : -180;
+
+      setFlipState({ spine, direction });
+
+      if (direction === "next") {
+        flipAngle.set(0);
+        rendition.next();
+        animate(flipAngle, fullAngle, {
+          duration: 0.34,
+          ease: [0.22, 1, 0.36, 1],
+          onComplete: () => {
+            flipAnimatingRef.current = false;
+            setFlipState(null);
+            flipAngle.set(0);
+          },
+        });
+      } else {
+        flipAngle.set(fullAngle);
+        setTimeout(() => rendition.prev(), 110);
+        animate(flipAngle, 0, {
+          duration: 0.34,
+          ease: [0.22, 1, 0.36, 1],
+          onComplete: () => {
+            flipAnimatingRef.current = false;
+            setFlipState(null);
+          },
+        });
+      }
+    },
+    [flipAngle]
+  );
 
   // Debounced progress sync to PostgreSQL + immediate per-device localStorage backup
   const syncProgress = useCallback(
@@ -659,6 +785,124 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 }
               }
             });
+
+            // 1:1 finger-tracking book page swipe inside iframe (paginated mode)
+            let dragStartX: number | null = null;
+            let dragStartY: number | null = null;
+            let dragStartTime = 0;
+            let dragMode: "none" | "horizontal" | "vertical" = "none";
+            let dragGoNext = true;
+            let dragProgress = 0;
+
+            contents.document.addEventListener(
+              "touchstart",
+              (e: TouchEvent) => {
+                if (prefsRef.current.flow !== "paginated" || e.touches.length !== 1) return;
+                dragStartX = e.touches[0].screenX;
+                dragStartY = e.touches[0].screenY;
+                dragStartTime = Date.now();
+                dragMode = "none";
+                dragProgress = 0;
+              },
+              { passive: true }
+            );
+
+            contents.document.addEventListener(
+              "touchmove",
+              (e: TouchEvent) => {
+                if (dragStartX === null || dragStartY === null || e.touches.length !== 1) return;
+                const dx = e.touches[0].screenX - dragStartX;
+                const dy = e.touches[0].screenY - dragStartY;
+
+                if (dragMode === "none") {
+                  if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+                  dragMode = Math.abs(dx) >= Math.abs(dy) ? "horizontal" : "vertical";
+                }
+                if (dragMode !== "horizontal") return;
+
+                const style = prefsRef.current.pageTurnStyle || "flip";
+                if (style !== "flip") return;
+
+                const rtl = isRtlBookRef.current;
+                dragGoNext = rtl ? dx > 0 : dx < 0;
+                const width = Math.max(280, window.innerWidth * 0.78);
+                dragProgress = Math.min(1, Math.abs(dx) / width);
+
+                const spine: "left" | "right" = rtl ? "right" : "left";
+                const fullAngle = rtl ? 180 : -180;
+                setFlipState((prev) =>
+                  prev && prev.spine === spine && prev.direction === (dragGoNext ? "next" : "prev")
+                    ? prev
+                    : { spine, direction: dragGoNext ? "next" : "prev" }
+                );
+                flipAngle.set(
+                  dragGoNext ? fullAngle * dragProgress : fullAngle * (1 - dragProgress)
+                );
+              },
+              { passive: true }
+            );
+
+            contents.document.addEventListener(
+              "touchend",
+              (e: TouchEvent) => {
+                if (dragStartX === null) return;
+                const endX = e.changedTouches[0]?.screenX ?? dragStartX;
+                const dx = endX - dragStartX;
+                const dt = Math.max(1, Date.now() - dragStartTime);
+                const velocity = Math.abs(dx) / dt;
+                const wasHorizontal = dragMode === "horizontal";
+
+                dragStartX = null;
+                dragStartY = null;
+                dragMode = "none";
+
+                if (!wasHorizontal) return;
+
+                const rtl = isRtlBookRef.current;
+                const style = prefsRef.current.pageTurnStyle || "flip";
+                const goNext = rtl ? dx > 0 : dx < 0;
+
+                if (style !== "flip") {
+                  if (Math.abs(dx) > 45) {
+                    turnPage(goNext ? "next" : "prev");
+                  }
+                  return;
+                }
+
+                const shouldTurn = dragProgress > 0.22 || velocity > 0.45;
+                const fullAngle = rtl ? 180 : -180;
+                flipAnimatingRef.current = true;
+
+                if (shouldTurn) {
+                  if (goNext) rendition.next();
+                  else rendition.prev();
+                  const target = goNext ? fullAngle : 0;
+                  animate(flipAngle, target, {
+                    type: "spring",
+                    stiffness: 260,
+                    damping: 28,
+                    onComplete: () => {
+                      flipAnimatingRef.current = false;
+                      setFlipState(null);
+                      flipAngle.set(0);
+                    },
+                  });
+                } else {
+                  const snapBack = goNext ? 0 : fullAngle;
+                  animate(flipAngle, snapBack, {
+                    type: "spring",
+                    stiffness: 320,
+                    damping: 30,
+                    onComplete: () => {
+                      flipAnimatingRef.current = false;
+                      setFlipState(null);
+                      flipAngle.set(0);
+                    },
+                  });
+                }
+              },
+              { passive: true }
+            );
 
             contents.document.addEventListener(
               "wheel",
@@ -929,23 +1173,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
           }
         );
 
-        // Touch swipe inside iframe respecting RTL vs LTR
-        rendition.on("touchstart", (e: TouchEvent) => {
-          touchStartXRef.current = e.changedTouches[0]?.screenX ?? null;
-        });
-        rendition.on("touchend", (e: TouchEvent) => {
-          const startX = touchStartXRef.current;
-          const endX = e.changedTouches[0]?.screenX ?? null;
-          if (startX !== null && endX !== null) {
-            const diff = startX - endX;
-            if (Math.abs(diff) > 45) {
-              // In RTL: swipe left-to-right (diff < 0) goes NEXT; in LTR: swipe right-to-left (diff > 0) goes NEXT
-              const goNext = isRtlBookRef.current ? diff < 0 : diff > 0;
-              turnPage(goNext ? "next" : "prev");
-            }
-          }
-          touchStartXRef.current = null;
-        });
+        // Touch swipe is handled 1:1 on contents.document inside rendition.hooks.content.register
 
         if (mounted) setViewerReady(true);
       } catch (err) {
@@ -1389,17 +1617,76 @@ export function EpubReader({ bookId }: { bookId: string }) {
           </div>
         )}
         <div
-          ref={viewerRef}
-          className={`h-full w-full transition-[transform,opacity] duration-180 ease-[var(--ease-out)] ${
-            viewerReady ? "opacity-100" : "opacity-0"
-          } ${
-            pageAnim === "left"
-              ? "-translate-x-5 opacity-75"
-              : pageAnim === "right"
-                ? "translate-x-5 opacity-75"
-                : "translate-x-0"
-          }`}
-        />
+          className="relative h-full w-full overflow-hidden"
+          style={{ perspective: "1600px" }}
+        >
+          <div
+            ref={viewerRef}
+            className={`h-full w-full transition-[transform,opacity] duration-180 ease-[var(--ease-out)] ${
+              viewerReady ? "opacity-100" : "opacity-0"
+            } ${
+              pageAnim === "left"
+                ? "-translate-x-5 opacity-75"
+                : pageAnim === "right"
+                  ? "translate-x-5 opacity-75"
+                  : "translate-x-0"
+            }`}
+          />
+
+          {/* 3D Book Page-Turn Leaf & Spine Shadow Overlay */}
+          {flipState && (
+            <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+              {/* Cast shadow onto the underlying page */}
+              <motion.div
+                className="absolute inset-0"
+                style={{
+                  opacity: flipShadowOpacity,
+                  background:
+                    flipState.spine === "left"
+                      ? "linear-gradient(90deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.18) 38%, transparent 72%)"
+                      : "linear-gradient(270deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.18) 38%, transparent 72%)",
+                }}
+              />
+
+              {/* 3D Turning Page Leaf hinged at the book spine */}
+              <motion.div
+                className="absolute inset-0"
+                style={{
+                  transformOrigin:
+                    flipState.spine === "left" ? "left center" : "right center",
+                  rotateY: flipAngle,
+                  transformStyle: "preserve-3d",
+                  backfaceVisibility: "hidden",
+                  backgroundColor: colors.bg,
+                  borderLeft:
+                    flipState.spine === "left"
+                      ? `1px solid ${colors.border}`
+                      : undefined,
+                  borderRight:
+                    flipState.spine === "right"
+                      ? `1px solid ${colors.border}`
+                      : undefined,
+                  boxShadow:
+                    flipState.spine === "left"
+                      ? "18px 0 38px rgba(0,0,0,0.28)"
+                      : "-18px 0 38px rgba(0,0,0,0.28)",
+                }}
+              >
+                {/* Specular paper crease highlight */}
+                <motion.div
+                  className="absolute inset-0"
+                  style={{
+                    opacity: flipCreaseOpacity,
+                    background:
+                      flipState.spine === "left"
+                        ? "linear-gradient(90deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.28) 14%, transparent 45%, rgba(0,0,0,0.08) 100%)"
+                        : "linear-gradient(270deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.28) 14%, transparent 45%, rgba(0,0,0,0.08) 100%)",
+                  }}
+                />
+              </motion.div>
+            </div>
+          )}
+        </div>
 
         {/* Edge Tap Zones respecting RTL vs LTR */}
         <button
@@ -1784,6 +2071,24 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 </Tabs>
               </div>
 
+              {prefs.flow === "paginated" && (
+                <div className="space-y-2">
+                  <span className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Page Turn Animation
+                  </span>
+                  <Tabs
+                    value={prefs.pageTurnStyle || "flip"}
+                    onValueChange={(v) => updatePref("pageTurnStyle", v as PageTurnStyle)}
+                  >
+                    <TabsList className="grid w-full grid-cols-3">
+                      <TabsTrigger value="flip">Book Flip (3D)</TabsTrigger>
+                      <TabsTrigger value="slide">Slide</TabsTrigger>
+                      <TabsTrigger value="none">None</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
+              )}
+
               <Separator />
 
               {/* Reading Theme */}
@@ -1838,7 +2143,11 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   <Input
                     value={fontSearch}
                     onChange={(e) => setFontSearch(e.target.value)}
-                    placeholder="Search all Google Fonts..."
+                    placeholder={
+                      useArabicFontPreview
+                        ? "Search Arabic Google Fonts..."
+                        : "Search Google Fonts..."
+                    }
                     className="ps-9 pe-9"
                   />
                   {fontsLoading && (
@@ -1846,23 +2155,83 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   )}
                 </div>
 
-                <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border bg-muted/30 p-2">
-                  {fontCatalog.map((font) => (
-                    <button
-                      key={font.family}
-                      type="button"
-                      onClick={() => updatePref("googleFont", font.family)}
-                      className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs transition-colors ${
-                        prefs.googleFont === font.family
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-background hover:bg-accent"
-                      }`}
-                    >
-                      {font.family}
-                    </button>
-                  ))}
+                {/* Live Font Preview Card */}
+                <div
+                  className="rounded-xl border px-3.5 py-3 transition-colors"
+                  style={{
+                    backgroundColor: colors.bg,
+                    color: colors.fg,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] opacity-65">
+                    <span>
+                      {hoveredFont ? `Preview: ${hoveredFont}` : `Active: ${prefs.googleFont}`}
+                    </span>
+                    <span>{useArabicFontPreview ? "العربية" : "English"}</span>
+                  </div>
+                  <p
+                    dir={useArabicFontPreview ? "rtl" : "ltr"}
+                    className="line-clamp-2 text-base"
+                    style={{
+                      fontFamily: `'${hoveredFont || prefs.googleFont}', ${
+                        useArabicFontPreview ? "'Amiri', serif" : "sans-serif"
+                      }`,
+                      lineHeight: Math.min(2, Math.max(1.3, prefs.lineHeight)),
+                    }}
+                  >
+                    {fontPreviewSample}
+                  </p>
+                </div>
+
+                {/* Scrollable Font List with Live Typeface Preview per Row */}
+                <div className="max-h-56 space-y-1.5 overflow-y-auto rounded-xl border bg-muted/30 p-2">
+                  {fontCatalog.map((font) => {
+                    const isSelected = prefs.googleFont === font.family;
+                    return (
+                      <button
+                        key={font.family}
+                        type="button"
+                        onClick={() => updatePref("googleFont", font.family)}
+                        onMouseEnter={() => setHoveredFont(font.family)}
+                        onMouseLeave={() => setHoveredFont(null)}
+                        onFocus={() => setHoveredFont(font.family)}
+                        onBlur={() => setHoveredFont(null)}
+                        className={`flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-3 py-2 text-start transition-colors ${
+                          isSelected
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-transparent bg-background hover:border-border hover:bg-accent/60"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-semibold">
+                            {font.family}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                              {font.category}
+                            </span>
+                            {isSelected && (
+                              <Check className="h-3.5 w-3.5 text-primary" />
+                            )}
+                          </div>
+                        </div>
+                        <span
+                          dir={useArabicFontPreview ? "rtl" : "ltr"}
+                          className="truncate text-sm opacity-85"
+                          style={{
+                            fontFamily: `'${font.family}', ${
+                              useArabicFontPreview ? "'Amiri', serif" : "sans-serif"
+                            }`,
+                          }}
+                        >
+                          {fontPreviewSample}
+                        </span>
+                      </button>
+                    );
+                  })}
                   {!fontsLoading && fontCatalog.length === 0 && (
-                    <p className="w-full py-2 text-center text-xs text-muted-foreground">
+                    <p className="w-full py-4 text-center text-xs text-muted-foreground">
                       No matching Google Fonts.
                     </p>
                   )}
