@@ -12,16 +12,15 @@ export interface EpubPageSnapshot {
   bodyStyle: string;
   iframeWidth: number;
   iframeHeight: number;
-  scrollLeft: number;
-  scrollTop: number;
-  containerWidth: number;
-  containerHeight: number;
+  offsetX: number;
+  offsetY: number;
 }
 
 /**
  * Captures a pixel-identical snapshot of the currently visible EPUB.js page
  * by reading the active iframe's full <head>, <body>, styles, and exact
- * .epub-container scroll offset (works identically for LTR & RTL books).
+ * viewport-relative pixel offset (works identically for LTR & RTL books
+ * regardless of negative/positive scrollLeft conventions).
  */
 export function captureEpubPageSnapshot(
   viewerEl: HTMLDivElement | null
@@ -32,10 +31,7 @@ export function captureEpubPageSnapshot(
     const doc = iframe?.contentDocument;
     if (!iframe || !doc?.body) return null;
 
-    const epubContainer = viewerEl.querySelector(
-      ".epub-container"
-    ) as HTMLElement | null;
-    const containerRect = (epubContainer || viewerEl).getBoundingClientRect();
+    const viewerRect = viewerEl.getBoundingClientRect();
     const iframeRect = iframe.getBoundingClientRect();
 
     return {
@@ -48,17 +44,15 @@ export function captureEpubPageSnapshot(
       iframeWidth: Math.max(
         iframe.offsetWidth || 0,
         Math.round(iframeRect.width),
-        Math.round(containerRect.width)
+        Math.round(viewerRect.width)
       ),
       iframeHeight: Math.max(
         iframe.offsetHeight || 0,
         Math.round(iframeRect.height),
-        Math.round(containerRect.height)
+        Math.round(viewerRect.height)
       ),
-      scrollLeft: epubContainer ? epubContainer.scrollLeft : 0,
-      scrollTop: epubContainer ? epubContainer.scrollTop : 0,
-      containerWidth: Math.round(containerRect.width),
-      containerHeight: Math.round(containerRect.height),
+      offsetX: Math.round(iframeRect.left - viewerRect.left),
+      offsetY: Math.round(iframeRect.top - viewerRect.top),
     };
   } catch {
     return null;
@@ -111,13 +105,11 @@ export function PageCurlOverlay({
   curlProgress,
   themeColors,
 }: PageCurlOverlayProps) {
-  const scrollWrapperRef = useRef<HTMLDivElement>(null);
   const snapshotIframeRef = useRef<HTMLIFrameElement>(null);
 
   // Synchronously populate the snapshot iframe before paint (0ms flash, 100% pixel-identical)
   useLayoutEffect(() => {
     const iframe = snapshotIframeRef.current;
-    const wrapper = scrollWrapperRef.current;
     if (!iframe || !snapshot) return;
 
     try {
@@ -140,10 +132,6 @@ export function PageCurlOverlay({
         }>${snapshot.bodyHtml}</body></html>`
       );
       doc.close();
-      if (wrapper) {
-        wrapper.scrollLeft = snapshot.scrollLeft;
-        wrapper.scrollTop = snapshot.scrollTop;
-      }
     } catch {
       // ignore cross-origin or detached iframe errors
     }
@@ -238,8 +226,7 @@ export function PageCurlOverlay({
       >
         {snapshot && (
           <div
-            ref={scrollWrapperRef}
-            className="h-full w-full overflow-hidden"
+            className="relative h-full w-full overflow-hidden"
             style={{
               backgroundColor: themeColors.bg,
             }}
@@ -249,10 +236,11 @@ export function PageCurlOverlay({
               title="Turning page snapshot"
               aria-hidden="true"
               tabIndex={-1}
-              className="pointer-events-none block border-0"
+              className="pointer-events-none absolute top-0 left-0 block border-0"
               style={{
                 width: `${snapshot.iframeWidth}px`,
                 height: `${snapshot.iframeHeight}px`,
+                transform: `translate3d(${snapshot.offsetX}px, ${snapshot.offsetY}px, 0)`,
                 backgroundColor: themeColors.bg,
               }}
             />
