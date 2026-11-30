@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import NumberFlow from "@number-flow/react";
-import { animate, motion, useMotionValue, useTransform } from "motion/react";
+import { animate, useMotionValue } from "motion/react";
+import {
+  PageCurlOverlay,
+  captureEpubPageSnapshot,
+  type EpubPageSnapshot,
+} from "@/components/page-curl-overlay";
 import ePub, { type Book, type NavItem, type Rendition } from "epubjs";
 import {
   ArrowLeft,
@@ -365,67 +370,14 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [meta, setMeta] = useState<BookMeta | null>(null);
   const [isRtlBook, setIsRtlBook] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
-interface PageSnapshot {
-  html: string;
-  scrollLeft: number;
-  width: number;
-  height: number;
-  columnWidth: string;
-  columnGap: string;
-  direction: "rtl" | "ltr";
-  paddingTop: string;
-  paddingBottom: string;
-  paddingLeft: string;
-  paddingRight: string;
-}
-
   const [pageAnim, setPageAnim] = useState<"left" | "right" | null>(null);
   const [flipState, setFlipState] = useState<{
     spine: "left" | "right";
     direction: "next" | "prev";
-    snapshot: PageSnapshot | null;
+    snapshot: EpubPageSnapshot | null;
   } | null>(null);
   const flipSpineRef = useRef<"left" | "right">("left");
   const curlProgress = useMotionValue(0);
-  const curlClipPath = useTransform(curlProgress, (p) => {
-    const slant = Math.sin(p * Math.PI) * 13;
-    if (flipSpineRef.current === "left") {
-      // Peeling right -> left toward left spine
-      const edge = 100 - p * 112;
-      const topX = Math.max(0, Math.min(100, edge + slant));
-      const botX = Math.max(0, Math.min(100, edge - slant));
-      return `polygon(0% 0%, ${topX}% 0%, ${botX}% 100%, 0% 100%)`;
-    } else {
-      // Peeling left -> right toward right spine (Arabic RTL)
-      const edge = -12 + p * 112;
-      const topX = Math.max(0, Math.min(100, edge - slant));
-      const botX = Math.max(0, Math.min(100, edge + slant));
-      return `polygon(${topX}% 0%, 100% 0%, 100% 100%, ${botX}% 100%)`;
-    }
-  });
-  const curlFlapLeft = useTransform(curlProgress, (p) => {
-    const flapW = 10 + Math.sin(p * Math.PI) * 26;
-    if (flipSpineRef.current === "left") {
-      const edge = 100 - p * 112;
-      return `${edge - flapW}%`;
-    } else {
-      const edge = -12 + p * 112;
-      return `${edge}%`;
-    }
-  });
-  const curlFlapWidth = useTransform(
-    curlProgress,
-    (p) => `${10 + Math.sin(p * Math.PI) * 26}%`
-  );
-  const curlFlapRotate = useTransform(curlProgress, (p) => {
-    const deg = Math.sin(p * Math.PI) * 14;
-    return flipSpineRef.current === "left" ? -deg : deg;
-  });
-  const curlShadowOpacity = useTransform(
-    curlProgress,
-    [0, 0.12, 0.5, 0.88, 1],
-    [0, 0.9, 1, 0.85, 0]
-  );
   const flipAnimatingRef = useRef(false);
   const [showHud, setShowHud] = useState(true);
   const [toc, setToc] = useState<NavItem[]>([]);
@@ -670,42 +622,6 @@ interface PageSnapshot {
     reapplyHighlights,
   ]);
 
-  // Capture synchronous DOM snapshot of the currently visible page (Page X) for the 3D turning leaf
-  const captureCurrentPageSnapshot = useCallback((): PageSnapshot | null => {
-    try {
-      const container = viewerRef.current;
-      if (!container) return null;
-      const iframe = container.querySelector("iframe");
-      const doc = iframe?.contentDocument;
-      if (!iframe || !doc?.body) return null;
-
-      const epubContainer = container.querySelector(".epub-container") as HTMLElement | null;
-      const scrollLeft = epubContainer ? epubContainer.scrollLeft : doc.documentElement.scrollLeft || 0;
-      const rect = container.getBoundingClientRect();
-      const bodyCs = doc.defaultView?.getComputedStyle(doc.body);
-      const htmlCs = doc.defaultView?.getComputedStyle(doc.documentElement);
-
-      return {
-        html: doc.body.innerHTML,
-        scrollLeft,
-        width: rect.width,
-        height: rect.height,
-        columnWidth: bodyCs?.columnWidth || `${rect.width}px`,
-        columnGap: bodyCs?.columnGap || "0px",
-        direction:
-          (htmlCs?.direction === "rtl" || bodyCs?.direction === "rtl" || isRtlBookRef.current)
-            ? "rtl"
-            : "ltr",
-        paddingTop: bodyCs?.paddingTop || "0px",
-        paddingBottom: bodyCs?.paddingBottom || "0px",
-        paddingLeft: bodyCs?.paddingLeft || "0px",
-        paddingRight: bodyCs?.paddingRight || "0px",
-      };
-    } catch {
-      return null;
-    }
-  }, []);
-
   // Advance EPUB.js rendition reliably — with automatic spine fallback if EPUB.js gets stuck at a chapter boundary
   const advanceRendition = useCallback(async (direction: "next" | "prev") => {
     const rendition = renditionRef.current;
@@ -775,7 +691,7 @@ interface PageSnapshot {
         return;
       }
       flipAnimatingRef.current = true;
-      const snapshot = captureCurrentPageSnapshot();
+      const snapshot = captureEpubPageSnapshot(viewerRef.current);
       const spine: "left" | "right" =
         direction === "next"
           ? rtl
@@ -791,7 +707,7 @@ interface PageSnapshot {
       void advanceRendition(direction);
 
       animate(curlProgress, 1, {
-        duration: 0.48,
+        duration: 0.46,
         ease: [0.22, 1, 0.36, 1],
         onComplete: () => {
           flipAnimatingRef.current = false;
@@ -800,7 +716,7 @@ interface PageSnapshot {
         },
       });
     },
-    [advanceRendition, captureCurrentPageSnapshot, curlProgress]
+    [advanceRendition, curlProgress]
   );
 
   // Debounced progress sync to PostgreSQL + immediate per-device localStorage backup
@@ -963,7 +879,7 @@ interface PageSnapshot {
             let dragMode: "none" | "horizontal" | "vertical" = "none";
             let dragGoNext = true;
             let dragProgress = 0;
-            let dragSnapshot: PageSnapshot | null = null;
+            let dragSnapshot: EpubPageSnapshot | null = null;
 
             contents.document.addEventListener(
               "touchstart",
@@ -990,7 +906,7 @@ interface PageSnapshot {
                   if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
                   dragMode = Math.abs(dx) >= Math.abs(dy) ? "horizontal" : "vertical";
                   if (dragMode === "horizontal" && (prefsRef.current.pageTurnStyle || "flip") === "flip") {
-                    dragSnapshot = captureCurrentPageSnapshot();
+                    dragSnapshot = captureEpubPageSnapshot(viewerRef.current);
                   }
                 }
                 if (dragMode !== "horizontal") return;
@@ -1854,80 +1770,14 @@ interface PageSnapshot {
             }`}
           />
 
-          {/* Diagonal Page-Peel / Corner-Curl Overlay (Page X peeling away to reveal Page Y underneath) */}
+          {/* Premium Page-Curl Overlay (Pixel-Exact Page X peeling away to reveal Page Y underneath) */}
           {flipState && (
-            <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-              {/* Layer 1: Page X (real cloned content), clipped diagonally along the moving peel crease */}
-              <motion.div
-                className="absolute inset-0 overflow-hidden"
-                style={{
-                  clipPath: curlClipPath,
-                  backgroundColor: colors.bg,
-                  color: colors.fg,
-                }}
-              >
-                {flipState.snapshot && (
-                  <div
-                    className="pointer-events-none h-full w-full overflow-hidden"
-                    style={{
-                      backgroundColor: colors.bg,
-                      color: colors.fg,
-                    }}
-                  >
-                    <div
-                      dir={flipState.snapshot.direction}
-                      style={{
-                        height: `${flipState.snapshot.height}px`,
-                        columnWidth: flipState.snapshot.columnWidth,
-                        columnGap: flipState.snapshot.columnGap,
-                        columnFill: "auto",
-                        transform: `translateX(${-flipState.snapshot.scrollLeft}px)`,
-                        fontFamily: `'${prefs.googleFont}', ${
-                          isRtlBook ? "'Amiri', serif" : "Georgia, serif"
-                        }`,
-                        fontSize: `${prefs.fontSize}%`,
-                        lineHeight: prefs.lineHeight,
-                        letterSpacing: `${prefs.letterSpacing}em`,
-                        wordSpacing: `${prefs.wordSpacing}em`,
-                        paddingTop: flipState.snapshot.paddingTop,
-                        paddingBottom: flipState.snapshot.paddingBottom,
-                        paddingLeft: flipState.snapshot.paddingLeft,
-                        paddingRight: flipState.snapshot.paddingRight,
-                        boxSizing: "border-box",
-                      }}
-                      dangerouslySetInnerHTML={{ __html: flipState.snapshot.html }}
-                    />
-                  </div>
-                )}
-              </motion.div>
-
-              {/* Layer 2: Curled Back-Face Flap & Fold Shadow sweeping diagonally across Page Y */}
-              <motion.div
-                className="absolute -top-[15%] h-[130%]"
-                style={{
-                  left: curlFlapLeft,
-                  width: curlFlapWidth,
-                  rotate: curlFlapRotate,
-                  opacity: curlShadowOpacity,
-                  background:
-                    flipState.spine === "left"
-                      ? `linear-gradient(90deg, ${colors.surface} 0%, ${colors.bg} 42%, ${colors.surface} 86%, rgba(0,0,0,0.22) 100%)`
-                      : `linear-gradient(270deg, ${colors.surface} 0%, ${colors.bg} 42%, ${colors.surface} 86%, rgba(0,0,0,0.22) 100%)`,
-                  boxShadow:
-                    flipState.spine === "left"
-                      ? "0 0 22px rgba(0,0,0,0.42), 14px 0 28px rgba(0,0,0,0.24)"
-                      : "0 0 22px rgba(0,0,0,0.42), -14px 0 28px rgba(0,0,0,0.24)",
-                  borderRight:
-                    flipState.spine === "left"
-                      ? `1px solid ${colors.border}`
-                      : undefined,
-                  borderLeft:
-                    flipState.spine === "right"
-                      ? `1px solid ${colors.border}`
-                      : undefined,
-                }}
-              />
-            </div>
+            <PageCurlOverlay
+              snapshot={flipState.snapshot}
+              spine={flipState.spine}
+              curlProgress={curlProgress}
+              themeColors={colors}
+            />
           )}
         </div>
 
