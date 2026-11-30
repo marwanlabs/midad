@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ExportDialog } from "./export-dialog";
 import { GlobalSearchDrawer } from "./global-search-drawer";
+import { MidadLogo } from "./midad-logo";
 import { DictionaryManagerDialog } from "./dictionary-manager-dialog";
 import { openCommandPalette } from "./command-palette";
 import { useAppTheme } from "./theme-provider";
@@ -39,8 +40,7 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
         {/* Brand Logo */}
         <div className="flex h-16 items-center gap-2.5 px-4">
           <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="Midad" className="h-9 w-9 rounded-xl shadow-sm" />
+            <MidadLogo className="h-9 w-9 shrink-0 rounded-xl shadow-sm" />
             <div className="flex flex-col">
               <span className="text-base leading-none">{t("appName")}</span>
               <span className="mt-0.5 text-[11px] font-normal text-muted-foreground">
@@ -189,8 +189,7 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
       <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur-md md:ps-60">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight md:hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="Midad" className="h-8 w-8 rounded-lg shadow-xs" />
+            <MidadLogo className="h-8 w-8 shrink-0 rounded-lg shadow-xs" />
             <span className="text-base">{t("appName")}</span>
           </Link>
 

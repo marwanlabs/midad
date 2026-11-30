@@ -28,8 +28,9 @@ export const metadata: Metadata = {
     "Self-hosted, mobile-first EPUB Reader with Arabic/English RTL support, offline dictionary, and vocabulary builder.",
   manifest: "/manifest.json",
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [{ url: "/icon.svg?v=2", type: "image/svg+xml" }],
+    shortcut: "/icon.svg?v=2",
+    apple: "/icon.svg?v=2",
   },
   appleWebApp: {
     capable: true,
