@@ -365,10 +365,25 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [meta, setMeta] = useState<BookMeta | null>(null);
   const [isRtlBook, setIsRtlBook] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
+interface PageSnapshot {
+  html: string;
+  scrollLeft: number;
+  width: number;
+  height: number;
+  columnWidth: string;
+  columnGap: string;
+  direction: "rtl" | "ltr";
+  paddingTop: string;
+  paddingBottom: string;
+  paddingLeft: string;
+  paddingRight: string;
+}
+
   const [pageAnim, setPageAnim] = useState<"left" | "right" | null>(null);
   const [flipState, setFlipState] = useState<{
     spine: "left" | "right";
     direction: "next" | "prev";
+    snapshot: PageSnapshot | null;
   } | null>(null);
   const flipAngle = useMotionValue(0);
   const flipShadowOpacity = useTransform(
@@ -611,7 +626,92 @@ export function EpubReader({ bookId }: { bookId: string }) {
     }, 80);
 
     return () => clearTimeout(timer);
-  }, [prefs, reapplyHighlights]);
+    // Only re-display EPUB when actual typography/theme/flow changes (not footer progress or animation style)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    prefs.theme,
+    prefs.fontSize,
+    prefs.googleFont,
+    prefs.lineHeight,
+    prefs.wordSpacing,
+    prefs.letterSpacing,
+    prefs.margin,
+    prefs.flow,
+    reapplyHighlights,
+  ]);
+
+  // Capture synchronous DOM snapshot of the currently visible page (Page X) for the 3D turning leaf
+  const captureCurrentPageSnapshot = useCallback((): PageSnapshot | null => {
+    try {
+      const container = viewerRef.current;
+      if (!container) return null;
+      const iframe = container.querySelector("iframe");
+      const doc = iframe?.contentDocument;
+      if (!iframe || !doc?.body) return null;
+
+      const epubContainer = container.querySelector(".epub-container") as HTMLElement | null;
+      const scrollLeft = epubContainer ? epubContainer.scrollLeft : doc.documentElement.scrollLeft || 0;
+      const rect = container.getBoundingClientRect();
+      const bodyCs = doc.defaultView?.getComputedStyle(doc.body);
+      const htmlCs = doc.defaultView?.getComputedStyle(doc.documentElement);
+
+      return {
+        html: doc.body.innerHTML,
+        scrollLeft,
+        width: rect.width,
+        height: rect.height,
+        columnWidth: bodyCs?.columnWidth || `${rect.width}px`,
+        columnGap: bodyCs?.columnGap || "0px",
+        direction:
+          (htmlCs?.direction === "rtl" || bodyCs?.direction === "rtl" || isRtlBookRef.current)
+            ? "rtl"
+            : "ltr",
+        paddingTop: bodyCs?.paddingTop || "0px",
+        paddingBottom: bodyCs?.paddingBottom || "0px",
+        paddingLeft: bodyCs?.paddingLeft || "0px",
+        paddingRight: bodyCs?.paddingRight || "0px",
+      };
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Advance EPUB.js rendition reliably — with automatic spine fallback if EPUB.js gets stuck at a chapter boundary
+  const advanceRendition = useCallback(async (direction: "next" | "prev") => {
+    const rendition = renditionRef.current;
+    const book = bookRef.current;
+    if (!rendition) return;
+
+    const beforeCfi = currentCfiRef.current;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const beforeLoc = rendition.currentLocation() as any;
+    const beforeIndex: number | undefined = beforeLoc?.start?.index;
+
+    try {
+      if (direction === "next") await rendition.next();
+      else await rendition.prev();
+    } catch {
+      // fall through to spine fallback
+    }
+
+    // Check if EPUB.js actually moved; if stuck at chapter/RTL rounding boundary, jump to adjacent spine section
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const afterLoc = rendition.currentLocation() as any;
+    const afterCfi: string | undefined = afterLoc?.start?.cfi;
+
+    if (book && beforeCfi && afterCfi === beforeCfi && typeof beforeIndex === "number") {
+      const targetIndex = direction === "next" ? beforeIndex + 1 : beforeIndex - 1;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const targetSection = (book.spine as any)?.get?.(targetIndex);
+      if (targetSection?.href) {
+        try {
+          await rendition.display(targetSection.href);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, []);
 
   // Smooth animated page turn respecting RTL vs LTR and user's Page Turn style
   const turnPage = useCallback(
@@ -626,8 +726,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
       const style = prefersReduced ? "none" : prefsRef.current.pageTurnStyle || "flip";
 
       if (style === "none" || prefsRef.current.flow !== "paginated") {
-        if (direction === "next") rendition.next();
-        else rendition.prev();
+        void advanceRendition(direction);
         return;
       }
 
@@ -635,50 +734,45 @@ export function EpubReader({ bookId }: { bookId: string }) {
         const slideDir: "left" | "right" =
           direction === "next" ? (rtl ? "right" : "left") : rtl ? "left" : "right";
         setPageAnim(slideDir);
-        if (direction === "next") rendition.next();
-        else rendition.prev();
+        void advanceRendition(direction);
         setTimeout(() => setPageAnim(null), 190);
         return;
       }
 
-      // Real 3D Book Flip animation hinged at the spine (right spine for RTL, left spine for LTR)
+      // Real 3D Book Flip animation showing Page X lifting off to reveal Page Y underneath
       if (flipAnimatingRef.current) {
-        if (direction === "next") rendition.next();
-        else rendition.prev();
+        void advanceRendition(direction);
         return;
       }
       flipAnimatingRef.current = true;
-      const spine: "left" | "right" = rtl ? "right" : "left";
-      const fullAngle = rtl ? 180 : -180;
+      const snapshot = captureCurrentPageSnapshot();
+      // For "next", hinge at the book spine (right for RTL, left for LTR) so Page X peels away.
+      // For "prev", hinge at the opposite edge so Page X sweeps cleanly in the reverse direction.
+      const spine: "left" | "right" =
+        direction === "next"
+          ? rtl
+            ? "right"
+            : "left"
+          : rtl
+            ? "left"
+            : "right";
+      const targetAngle = spine === "left" ? -180 : 180;
 
-      setFlipState({ spine, direction });
+      setFlipState({ spine, direction, snapshot });
+      flipAngle.set(0);
+      void advanceRendition(direction);
 
-      if (direction === "next") {
-        flipAngle.set(0);
-        rendition.next();
-        animate(flipAngle, fullAngle, {
-          duration: 0.34,
-          ease: [0.22, 1, 0.36, 1],
-          onComplete: () => {
-            flipAnimatingRef.current = false;
-            setFlipState(null);
-            flipAngle.set(0);
-          },
-        });
-      } else {
-        flipAngle.set(fullAngle);
-        setTimeout(() => rendition.prev(), 110);
-        animate(flipAngle, 0, {
-          duration: 0.34,
-          ease: [0.22, 1, 0.36, 1],
-          onComplete: () => {
-            flipAnimatingRef.current = false;
-            setFlipState(null);
-          },
-        });
-      }
+      animate(flipAngle, targetAngle, {
+        duration: 0.38,
+        ease: [0.22, 1, 0.36, 1],
+        onComplete: () => {
+          flipAnimatingRef.current = false;
+          setFlipState(null);
+          flipAngle.set(0);
+        },
+      });
     },
-    [flipAngle]
+    [advanceRendition, captureCurrentPageSnapshot, flipAngle]
   );
 
   // Debounced progress sync to PostgreSQL + immediate per-device localStorage backup
@@ -841,6 +935,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
             let dragMode: "none" | "horizontal" | "vertical" = "none";
             let dragGoNext = true;
             let dragProgress = 0;
+            let dragSnapshot: PageSnapshot | null = null;
 
             contents.document.addEventListener(
               "touchstart",
@@ -851,6 +946,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 dragStartTime = Date.now();
                 dragMode = "none";
                 dragProgress = 0;
+                dragSnapshot = null;
               },
               { passive: true }
             );
@@ -865,6 +961,9 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 if (dragMode === "none") {
                   if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
                   dragMode = Math.abs(dx) >= Math.abs(dy) ? "horizontal" : "vertical";
+                  if (dragMode === "horizontal" && (prefsRef.current.pageTurnStyle || "flip") === "flip") {
+                    dragSnapshot = captureCurrentPageSnapshot();
+                  }
                 }
                 if (dragMode !== "horizontal") return;
 
@@ -876,16 +975,20 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 const width = Math.max(280, window.innerWidth * 0.78);
                 dragProgress = Math.min(1, Math.abs(dx) / width);
 
-                const spine: "left" | "right" = rtl ? "right" : "left";
-                const fullAngle = rtl ? 180 : -180;
+                const spine: "left" | "right" = dragGoNext
+                  ? rtl
+                    ? "right"
+                    : "left"
+                  : rtl
+                    ? "left"
+                    : "right";
+                const targetAngle = spine === "left" ? -180 : 180;
                 setFlipState((prev) =>
                   prev && prev.spine === spine && prev.direction === (dragGoNext ? "next" : "prev")
                     ? prev
-                    : { spine, direction: dragGoNext ? "next" : "prev" }
+                    : { spine, direction: dragGoNext ? "next" : "prev", snapshot: dragSnapshot }
                 );
-                flipAngle.set(
-                  dragGoNext ? fullAngle * dragProgress : fullAngle * (1 - dragProgress)
-                );
+                flipAngle.set(targetAngle * dragProgress);
               },
               { passive: true }
             );
@@ -918,14 +1021,19 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 }
 
                 const shouldTurn = dragProgress > 0.22 || velocity > 0.45;
-                const fullAngle = rtl ? 180 : -180;
+                const spine: "left" | "right" = goNext
+                  ? rtl
+                    ? "right"
+                    : "left"
+                  : rtl
+                    ? "left"
+                    : "right";
+                const targetAngle = spine === "left" ? -180 : 180;
                 flipAnimatingRef.current = true;
 
                 if (shouldTurn) {
-                  if (goNext) rendition.next();
-                  else rendition.prev();
-                  const target = goNext ? fullAngle : 0;
-                  animate(flipAngle, target, {
+                  void advanceRendition(goNext ? "next" : "prev");
+                  animate(flipAngle, targetAngle, {
                     type: "spring",
                     stiffness: 260,
                     damping: 28,
@@ -936,8 +1044,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                     },
                   });
                 } else {
-                  const snapBack = goNext ? 0 : fullAngle;
-                  animate(flipAngle, snapBack, {
+                  animate(flipAngle, 0, {
                     type: "spring",
                     stiffness: 320,
                     damping: 30,
@@ -1742,9 +1849,9 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 }}
               />
 
-              {/* 3D Turning Page Leaf hinged at the book spine */}
+              {/* 3D Turning Page Leaf hinged at the book spine — renders real Page X content */}
               <motion.div
-                className="absolute inset-0"
+                className="absolute inset-0 overflow-hidden"
                 style={{
                   transformOrigin:
                     flipState.spine === "left" ? "left center" : "right center",
@@ -1752,6 +1859,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   transformStyle: "preserve-3d",
                   backfaceVisibility: "hidden",
                   backgroundColor: colors.bg,
+                  color: colors.fg,
                   borderLeft:
                     flipState.spine === "left"
                       ? `1px solid ${colors.border}`
@@ -1766,9 +1874,43 @@ export function EpubReader({ bookId }: { bookId: string }) {
                       : "-18px 0 38px rgba(0,0,0,0.28)",
                 }}
               >
+                {flipState.snapshot && (
+                  <div
+                    className="pointer-events-none h-full w-full overflow-hidden"
+                    style={{
+                      backgroundColor: colors.bg,
+                      color: colors.fg,
+                    }}
+                  >
+                    <div
+                      dir={flipState.snapshot.direction}
+                      style={{
+                        height: `${flipState.snapshot.height}px`,
+                        columnWidth: flipState.snapshot.columnWidth,
+                        columnGap: flipState.snapshot.columnGap,
+                        columnFill: "auto",
+                        transform: `translateX(${-flipState.snapshot.scrollLeft}px)`,
+                        fontFamily: `'${prefs.googleFont}', ${
+                          isRtlBook ? "'Amiri', serif" : "Georgia, serif"
+                        }`,
+                        fontSize: `${prefs.fontSize}%`,
+                        lineHeight: prefs.lineHeight,
+                        letterSpacing: `${prefs.letterSpacing}em`,
+                        wordSpacing: `${prefs.wordSpacing}em`,
+                        paddingTop: flipState.snapshot.paddingTop,
+                        paddingBottom: flipState.snapshot.paddingBottom,
+                        paddingLeft: flipState.snapshot.paddingLeft,
+                        paddingRight: flipState.snapshot.paddingRight,
+                        boxSizing: "border-box",
+                      }}
+                      dangerouslySetInnerHTML={{ __html: flipState.snapshot.html }}
+                    />
+                  </div>
+                )}
+
                 {/* Specular paper crease highlight */}
                 <motion.div
-                  className="absolute inset-0"
+                  className="pointer-events-none absolute inset-0"
                   style={{
                     opacity: flipCreaseOpacity,
                     background:
