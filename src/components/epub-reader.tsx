@@ -155,6 +155,40 @@ const ENGLISH_FONT_PREVIEW = "The quick brown fox jumps over the lazy dog";
 
 type PageTurnStyle = "flip" | "slide" | "none";
 
+type ProgressDisplayMode =
+  | "percent"
+  | "location"
+  | "chapter-pages"
+  | "time-chapter"
+  | "time-book"
+  | "none";
+
+const PROGRESS_MODE_ORDER: ProgressDisplayMode[] = [
+  "percent",
+  "location",
+  "chapter-pages",
+  "time-chapter",
+  "time-book",
+  "none",
+];
+
+interface ReadingMetrics {
+  currentLocation: number;
+  totalLocations: number;
+  chapterPage: number;
+  chapterTotal: number;
+}
+
+function formatRemainingMinutes(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "< 1m";
+  if (minutes < 1) return "< 1m";
+  const rounded = Math.round(minutes);
+  if (rounded < 60) return `${rounded}m`;
+  const hrs = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+}
+
 interface SavedPrefs {
   theme: ReaderTheme;
   fontSize: number;
@@ -165,6 +199,7 @@ interface SavedPrefs {
   margin: number;
   flow: "paginated" | "scrolled-doc";
   pageTurnStyle: PageTurnStyle;
+  progressDisplay: ProgressDisplayMode;
 }
 
 function readSavedPrefsSync(): SavedPrefs {
@@ -178,6 +213,7 @@ function readSavedPrefsSync(): SavedPrefs {
     margin: DEFAULT_TYPOGRAPHY.margin,
     flow: "paginated",
     pageTurnStyle: "flip",
+    progressDisplay: "percent",
   };
   if (typeof window === "undefined") return defaults;
   try {
@@ -197,6 +233,9 @@ function readSavedPrefsSync(): SavedPrefs {
         p.pageTurnStyle === "slide" || p.pageTurnStyle === "none"
           ? p.pageTurnStyle
           : "flip",
+      progressDisplay: PROGRESS_MODE_ORDER.includes(p.progressDisplay)
+        ? p.progressDisplay
+        : "percent",
     };
   } catch {
     return defaults;
@@ -351,6 +390,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [highlightSort, setHighlightSort] = useState<"newest" | "oldest" | "color">("newest");
   const [progressPct, setProgressPct] = useState(0);
   const progressPctRef = useRef(0);
+  const [readingMetrics, setReadingMetrics] = useState<ReadingMetrics>({
+    currentLocation: 0,
+    totalLocations: 0,
+    chapterPage: 0,
+    chapterTotal: 0,
+  });
+  const lastPageTurnTsRef = useRef<number | null>(null);
+  const pageTurnSecHistoryRef = useRef<number[]>([]);
+  const [secPerPage, setSecPerPage] = useState(50);
   const [currentLabel, setCurrentLabel] = useState("");
   const [jumpBackLocation, setJumpBackLocation] = useState<{
     cfi: string;
@@ -1004,11 +1052,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
           reapplyHighlights(rendition);
         });
 
-        // Generate locations in background and immediately sync exact % once ready (fixes 0% on reopen)
+        // Generate locations in background and immediately sync exact % + location once ready (fixes 0% on reopen)
         book.ready
           .then(() => book.locations.generate(1200))
           .then(() => {
             if (!mounted || !currentCfiRef.current) return;
+            const totalLocs = book.locations.length();
+            const currentLoc = Number(
+              book.locations.locationFromCfi(currentCfiRef.current)
+            );
             const exactPct = Math.round(
               book.locations.percentageFromCfi(currentCfiRef.current) * 100
             );
@@ -1016,15 +1068,31 @@ export function EpubReader({ bookId }: { bookId: string }) {
               setProgressPct(exactPct);
               progressPctRef.current = exactPct;
             }
+            setReadingMetrics((prev) => ({
+              ...prev,
+              currentLocation: Number.isFinite(currentLoc) ? Math.max(1, currentLoc) : prev.currentLocation,
+              totalLocations: totalLocs > 0 ? totalLocs : prev.totalLocations,
+            }));
           })
           .catch(() => {});
 
         rendition.on(
           "relocated",
-          (location: { start: { cfi: string; href?: string; percentage?: number } }) => {
+          (location: {
+            start: {
+              cfi: string;
+              href?: string;
+              percentage?: number;
+              displayed?: { page: number; total: number };
+            };
+          }) => {
             if (!mounted) return;
             const cfi = location.start.cfi;
             const hasLocations = book.locations.length() > 0;
+            const totalLocs = hasLocations ? book.locations.length() : 0;
+            const currentLoc = hasLocations
+              ? Number(book.locations.locationFromCfi(cfi))
+              : 0;
             const computedPct = hasLocations
               ? Math.round(book.locations.percentageFromCfi(cfi) * 100)
               : Math.round((location.start.percentage || 0) * 100);
@@ -1034,6 +1102,32 @@ export function EpubReader({ bookId }: { bookId: string }) {
               !hasLocations && computedPct === 0 && progressPctRef.current > 0
                 ? progressPctRef.current
                 : computedPct;
+
+            // Adaptive reading speed tracking (clamped 8s..240s per page, rolling last 8 turns)
+            const now = Date.now();
+            if (lastPageTurnTsRef.current !== null && currentCfiRef.current !== cfi) {
+              const elapsedSec = (now - lastPageTurnTsRef.current) / 1000;
+              if (elapsedSec >= 8 && elapsedSec <= 240) {
+                const nextHist = [...pageTurnSecHistoryRef.current, elapsedSec].slice(-8);
+                pageTurnSecHistoryRef.current = nextHist;
+                const avg = nextHist.reduce((a, b) => a + b, 0) / nextHist.length;
+                setSecPerPage(avg);
+              }
+            }
+            lastPageTurnTsRef.current = now;
+
+            // Update chapter page & book location metrics
+            const dispPage = location.start.displayed?.page ?? 0;
+            const dispTotal = location.start.displayed?.total ?? 0;
+            setReadingMetrics((prev) => ({
+              currentLocation:
+                hasLocations && Number.isFinite(currentLoc)
+                  ? Math.max(1, currentLoc)
+                  : prev.currentLocation,
+              totalLocations: hasLocations ? totalLocs : prev.totalLocations,
+              chapterPage: dispPage > 0 ? dispPage : prev.chapterPage,
+              chapterTotal: dispTotal > 0 ? dispTotal : prev.chapterTotal,
+            }));
 
             // Kindle Jump-Back detection: if user jumped >= 5% non-sequentially, offer Back to previous location
             if (
@@ -1815,9 +1909,55 @@ export function EpubReader({ bookId }: { bookId: string }) {
           />
 
           <div className="flex shrink-0 items-center gap-2">
-            <span className="w-10 text-end font-medium tabular-nums">
-              <NumberFlow value={progressPct} suffix="%" />
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const currentMode = prefs.progressDisplay || "percent";
+                const idx = PROGRESS_MODE_ORDER.indexOf(currentMode);
+                const nextMode =
+                  PROGRESS_MODE_ORDER[(idx + 1) % PROGRESS_MODE_ORDER.length];
+                updatePref("progressDisplay", nextMode);
+              }}
+              title="Tap to cycle reading progress (Book %, Location, Chapter pages, Time left)"
+              className="min-w-[3.25rem] cursor-pointer rounded-md px-2 py-1 text-end text-xs font-medium tabular-nums transition-colors hover:bg-accent/60"
+            >
+              {(() => {
+                const mode = prefs.progressDisplay || "percent";
+                const pagesLeftInCh = Math.max(
+                  0,
+                  readingMetrics.chapterTotal - readingMetrics.chapterPage
+                );
+                const minsLeftInCh = (pagesLeftInCh * secPerPage) / 60;
+                const locsLeftInBook = Math.max(
+                  0,
+                  readingMetrics.totalLocations - readingMetrics.currentLocation
+                );
+                const minsLeftInBook = (locsLeftInBook * Math.max(35, secPerPage)) / 60;
+
+                switch (mode) {
+                  case "percent":
+                    return <NumberFlow value={progressPct} suffix="%" />;
+                  case "location":
+                    return readingMetrics.totalLocations > 0
+                      ? `Loc ${readingMetrics.currentLocation.toLocaleString()} / ${readingMetrics.totalLocations.toLocaleString()}`
+                      : `${progressPct}%`;
+                  case "chapter-pages":
+                    return readingMetrics.chapterTotal > 0
+                      ? `Ch. ${readingMetrics.chapterPage}/${readingMetrics.chapterTotal} · ${pagesLeftInCh} left`
+                      : `${progressPct}%`;
+                  case "time-chapter":
+                    return readingMetrics.chapterTotal > 0
+                      ? `~${formatRemainingMinutes(minsLeftInCh)} left in ch.`
+                      : `${progressPct}%`;
+                  case "time-book":
+                    return readingMetrics.totalLocations > 0
+                      ? `~${formatRemainingMinutes(minsLeftInBook)} left`
+                      : `${progressPct}%`;
+                  case "none":
+                    return <span className="opacity-45">•••</span>;
+                }
+              })()}
+            </button>
             <div className="flex items-center gap-0.5" dir="ltr">
               <Button
                 variant="ghost"
@@ -2088,6 +2228,83 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   </Tabs>
                 </div>
               )}
+
+              {/* Kindle Reading Progress Display */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Reading Progress (Footer)
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Tap footer to cycle
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  {(
+                    [
+                      { id: "percent", label: "Book %" },
+                      { id: "location", label: "Location" },
+                      { id: "chapter-pages", label: "Chapter Pages" },
+                      { id: "time-chapter", label: "Time in Chapter" },
+                      { id: "time-book", label: "Time in Book" },
+                      { id: "none", label: "None" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updatePref("progressDisplay", opt.id)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        (prefs.progressDisplay || "percent") === opt.id
+                          ? "border-primary bg-primary/10 text-foreground"
+                          : "border-border bg-background text-muted-foreground hover:bg-accent"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/40 px-3 py-2 text-[11px] tabular-nums text-muted-foreground">
+                  <span>{progressPct}% of book</span>
+                  {readingMetrics.totalLocations > 0 && (
+                    <span>
+                      Loc {readingMetrics.currentLocation.toLocaleString()} /{" "}
+                      {readingMetrics.totalLocations.toLocaleString()}
+                    </span>
+                  )}
+                  {readingMetrics.chapterTotal > 0 && (
+                    <span>
+                      Ch. {readingMetrics.chapterPage}/{readingMetrics.chapterTotal} (
+                      {Math.max(0, readingMetrics.chapterTotal - readingMetrics.chapterPage)} left)
+                    </span>
+                  )}
+                  {readingMetrics.chapterTotal > 0 && (
+                    <span>
+                      ~
+                      {formatRemainingMinutes(
+                        (Math.max(0, readingMetrics.chapterTotal - readingMetrics.chapterPage) *
+                          secPerPage) /
+                          60
+                      )}{" "}
+                      in ch.
+                    </span>
+                  )}
+                  {readingMetrics.totalLocations > 0 && (
+                    <span>
+                      ~
+                      {formatRemainingMinutes(
+                        (Math.max(
+                          0,
+                          readingMetrics.totalLocations - readingMetrics.currentLocation
+                        ) *
+                          Math.max(35, secPerPage)) /
+                          60
+                      )}{" "}
+                      in book
+                    </span>
+                  )}
+                </div>
+              </div>
 
               <Separator />
 
