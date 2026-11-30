@@ -385,16 +385,46 @@ interface PageSnapshot {
     direction: "next" | "prev";
     snapshot: PageSnapshot | null;
   } | null>(null);
-  const flipAngle = useMotionValue(0);
-  const flipShadowOpacity = useTransform(
-    flipAngle,
-    [-180, -90, 0, 90, 180],
-    [0, 0.44, 0, 0.44, 0]
+  const flipSpineRef = useRef<"left" | "right">("left");
+  const curlProgress = useMotionValue(0);
+  const curlClipPath = useTransform(curlProgress, (p) => {
+    const slant = Math.sin(p * Math.PI) * 13;
+    if (flipSpineRef.current === "left") {
+      // Peeling right -> left toward left spine
+      const edge = 100 - p * 112;
+      const topX = Math.max(0, Math.min(100, edge + slant));
+      const botX = Math.max(0, Math.min(100, edge - slant));
+      return `polygon(0% 0%, ${topX}% 0%, ${botX}% 100%, 0% 100%)`;
+    } else {
+      // Peeling left -> right toward right spine (Arabic RTL)
+      const edge = -12 + p * 112;
+      const topX = Math.max(0, Math.min(100, edge - slant));
+      const botX = Math.max(0, Math.min(100, edge + slant));
+      return `polygon(${topX}% 0%, 100% 0%, 100% 100%, ${botX}% 100%)`;
+    }
+  });
+  const curlFlapLeft = useTransform(curlProgress, (p) => {
+    const flapW = 10 + Math.sin(p * Math.PI) * 26;
+    if (flipSpineRef.current === "left") {
+      const edge = 100 - p * 112;
+      return `${edge - flapW}%`;
+    } else {
+      const edge = -12 + p * 112;
+      return `${edge}%`;
+    }
+  });
+  const curlFlapWidth = useTransform(
+    curlProgress,
+    (p) => `${10 + Math.sin(p * Math.PI) * 26}%`
   );
-  const flipCreaseOpacity = useTransform(
-    flipAngle,
-    [-180, -90, 0, 90, 180],
-    [0, 0.24, 0, 0.24, 0]
+  const curlFlapRotate = useTransform(curlProgress, (p) => {
+    const deg = Math.sin(p * Math.PI) * 14;
+    return flipSpineRef.current === "left" ? -deg : deg;
+  });
+  const curlShadowOpacity = useTransform(
+    curlProgress,
+    [0, 0.12, 0.5, 0.88, 1],
+    [0, 0.9, 1, 0.85, 0]
   );
   const flipAnimatingRef = useRef(false);
   const [showHud, setShowHud] = useState(true);
@@ -739,15 +769,13 @@ interface PageSnapshot {
         return;
       }
 
-      // Real 3D Book Flip animation showing Page X lifting off to reveal Page Y underneath
+      // Diagonal Page-Peel / Corner-Curl animation showing Page X peeling away to reveal Page Y underneath
       if (flipAnimatingRef.current) {
         void advanceRendition(direction);
         return;
       }
       flipAnimatingRef.current = true;
       const snapshot = captureCurrentPageSnapshot();
-      // For "next", hinge at the book spine (right for RTL, left for LTR) so Page X peels away.
-      // For "prev", hinge at the opposite edge so Page X sweeps cleanly in the reverse direction.
       const spine: "left" | "right" =
         direction === "next"
           ? rtl
@@ -756,23 +784,23 @@ interface PageSnapshot {
           : rtl
             ? "left"
             : "right";
-      const targetAngle = spine === "left" ? -180 : 180;
+      flipSpineRef.current = spine;
 
       setFlipState({ spine, direction, snapshot });
-      flipAngle.set(0);
+      curlProgress.set(0);
       void advanceRendition(direction);
 
-      animate(flipAngle, targetAngle, {
-        duration: 0.38,
+      animate(curlProgress, 1, {
+        duration: 0.48,
         ease: [0.22, 1, 0.36, 1],
         onComplete: () => {
           flipAnimatingRef.current = false;
           setFlipState(null);
-          flipAngle.set(0);
+          curlProgress.set(0);
         },
       });
     },
-    [advanceRendition, captureCurrentPageSnapshot, flipAngle]
+    [advanceRendition, captureCurrentPageSnapshot, curlProgress]
   );
 
   // Debounced progress sync to PostgreSQL + immediate per-device localStorage backup
@@ -982,13 +1010,13 @@ interface PageSnapshot {
                   : rtl
                     ? "left"
                     : "right";
-                const targetAngle = spine === "left" ? -180 : 180;
+                flipSpineRef.current = spine;
                 setFlipState((prev) =>
                   prev && prev.spine === spine && prev.direction === (dragGoNext ? "next" : "prev")
                     ? prev
                     : { spine, direction: dragGoNext ? "next" : "prev", snapshot: dragSnapshot }
                 );
-                flipAngle.set(targetAngle * dragProgress);
+                curlProgress.set(dragProgress);
               },
               { passive: true }
             );
@@ -1021,37 +1049,29 @@ interface PageSnapshot {
                 }
 
                 const shouldTurn = dragProgress > 0.22 || velocity > 0.45;
-                const spine: "left" | "right" = goNext
-                  ? rtl
-                    ? "right"
-                    : "left"
-                  : rtl
-                    ? "left"
-                    : "right";
-                const targetAngle = spine === "left" ? -180 : 180;
                 flipAnimatingRef.current = true;
 
                 if (shouldTurn) {
                   void advanceRendition(goNext ? "next" : "prev");
-                  animate(flipAngle, targetAngle, {
+                  animate(curlProgress, 1, {
                     type: "spring",
-                    stiffness: 260,
-                    damping: 28,
+                    stiffness: 220,
+                    damping: 26,
                     onComplete: () => {
                       flipAnimatingRef.current = false;
                       setFlipState(null);
-                      flipAngle.set(0);
+                      curlProgress.set(0);
                     },
                   });
                 } else {
-                  animate(flipAngle, 0, {
+                  animate(curlProgress, 0, {
                     type: "spring",
-                    stiffness: 320,
+                    stiffness: 300,
                     damping: 30,
                     onComplete: () => {
                       flipAnimatingRef.current = false;
                       setFlipState(null);
-                      flipAngle.set(0);
+                      curlProgress.set(0);
                     },
                   });
                 }
@@ -1834,44 +1854,16 @@ interface PageSnapshot {
             }`}
           />
 
-          {/* 3D Book Page-Turn Leaf & Spine Shadow Overlay */}
+          {/* Diagonal Page-Peel / Corner-Curl Overlay (Page X peeling away to reveal Page Y underneath) */}
           {flipState && (
             <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-              {/* Cast shadow onto the underlying page */}
-              <motion.div
-                className="absolute inset-0"
-                style={{
-                  opacity: flipShadowOpacity,
-                  background:
-                    flipState.spine === "left"
-                      ? "linear-gradient(90deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.18) 38%, transparent 72%)"
-                      : "linear-gradient(270deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.18) 38%, transparent 72%)",
-                }}
-              />
-
-              {/* 3D Turning Page Leaf hinged at the book spine — renders real Page X content */}
+              {/* Layer 1: Page X (real cloned content), clipped diagonally along the moving peel crease */}
               <motion.div
                 className="absolute inset-0 overflow-hidden"
                 style={{
-                  transformOrigin:
-                    flipState.spine === "left" ? "left center" : "right center",
-                  rotateY: flipAngle,
-                  transformStyle: "preserve-3d",
-                  backfaceVisibility: "hidden",
+                  clipPath: curlClipPath,
                   backgroundColor: colors.bg,
                   color: colors.fg,
-                  borderLeft:
-                    flipState.spine === "left"
-                      ? `1px solid ${colors.border}`
-                      : undefined,
-                  borderRight:
-                    flipState.spine === "right"
-                      ? `1px solid ${colors.border}`
-                      : undefined,
-                  boxShadow:
-                    flipState.spine === "left"
-                      ? "18px 0 38px rgba(0,0,0,0.28)"
-                      : "-18px 0 38px rgba(0,0,0,0.28)",
                 }}
               >
                 {flipState.snapshot && (
@@ -1907,19 +1899,34 @@ interface PageSnapshot {
                     />
                   </div>
                 )}
-
-                {/* Specular paper crease highlight */}
-                <motion.div
-                  className="pointer-events-none absolute inset-0"
-                  style={{
-                    opacity: flipCreaseOpacity,
-                    background:
-                      flipState.spine === "left"
-                        ? "linear-gradient(90deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.28) 14%, transparent 45%, rgba(0,0,0,0.08) 100%)"
-                        : "linear-gradient(270deg, rgba(0,0,0,0.14) 0%, rgba(255,255,255,0.28) 14%, transparent 45%, rgba(0,0,0,0.08) 100%)",
-                  }}
-                />
               </motion.div>
+
+              {/* Layer 2: Curled Back-Face Flap & Fold Shadow sweeping diagonally across Page Y */}
+              <motion.div
+                className="absolute -top-[15%] h-[130%]"
+                style={{
+                  left: curlFlapLeft,
+                  width: curlFlapWidth,
+                  rotate: curlFlapRotate,
+                  opacity: curlShadowOpacity,
+                  background:
+                    flipState.spine === "left"
+                      ? `linear-gradient(90deg, ${colors.surface} 0%, ${colors.bg} 42%, ${colors.surface} 86%, rgba(0,0,0,0.22) 100%)`
+                      : `linear-gradient(270deg, ${colors.surface} 0%, ${colors.bg} 42%, ${colors.surface} 86%, rgba(0,0,0,0.22) 100%)`,
+                  boxShadow:
+                    flipState.spine === "left"
+                      ? "0 0 22px rgba(0,0,0,0.42), 14px 0 28px rgba(0,0,0,0.24)"
+                      : "0 0 22px rgba(0,0,0,0.42), -14px 0 28px rgba(0,0,0,0.24)",
+                  borderRight:
+                    flipState.spine === "left"
+                      ? `1px solid ${colors.border}`
+                      : undefined,
+                  borderLeft:
+                    flipState.spine === "right"
+                      ? `1px solid ${colors.border}`
+                      : undefined,
+                }}
+              />
             </div>
           )}
         </div>
