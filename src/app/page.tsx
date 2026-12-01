@@ -5,9 +5,11 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import NumberFlow from "@number-flow/react";
 import {
+  Bookmark,
   BookOpen,
   CheckCircle2,
   CloudDownload,
+  Highlighter,
   Loader2,
   Monitor,
   MoreVertical,
@@ -19,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
+import { HomeGlobalNotes } from "@/components/home-global-notes";
 import { UploadBookDialog } from "@/components/upload-book-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -107,6 +110,9 @@ export default function LibraryPage() {
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [homeTab, setHomeTab] = useState<"library" | "highlights" | "bookmarks">(
+    "library"
+  );
   const [shelfQuery, setShelfQuery] = useState("");
   const [shelfFilter, setShelfFilter] = useState<"all" | "ar" | "en" | "offline">("all");
   const [shelfSort, setShelfSort] = useState<"recent" | "progress" | "title">("recent");
@@ -232,15 +238,56 @@ export default function LibraryPage() {
       <AppHeader rightSlot={<UploadBookDialog onUploaded={fetchBooks} />} />
 
       <main className="mx-auto max-w-6xl px-4 py-6 md:ps-64">
-        <div className="mb-5 flex items-end justify-between">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">{t("myLibrary")}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">
+              {homeTab === "library"
+                ? t("myLibrary")
+                : homeTab === "highlights"
+                  ? "All Highlights"
+                  : "All Bookmarks"}
+            </h1>
             <p className="text-sm text-muted-foreground">
-              <NumberFlow value={books.length} className="font-medium tabular-nums" />{" "}
-              {books.length === 1 ? t("bookReady") : t("booksReady")}
+              {homeTab === "library" ? (
+                <>
+                  <NumberFlow value={books.length} className="font-medium tabular-nums" />{" "}
+                  {books.length === 1 ? t("bookReady") : t("booksReady")}
+                </>
+              ) : homeTab === "highlights" ? (
+                "Search, filter, and sort your highlights across all books."
+              ) : (
+                "Search, filter, and jump to bookmarks across all books."
+              )}
             </p>
           </div>
+
+          <Tabs
+            value={homeTab}
+            onValueChange={(v) =>
+              setHomeTab(v as "library" | "highlights" | "bookmarks")
+            }
+          >
+            <TabsList>
+              <TabsTrigger value="library" className="gap-1.5 text-xs">
+                <BookOpen className="h-3.5 w-3.5" />
+                Library
+              </TabsTrigger>
+              <TabsTrigger value="highlights" className="gap-1.5 text-xs">
+                <Highlighter className="h-3.5 w-3.5" />
+                Highlights
+              </TabsTrigger>
+              <TabsTrigger value="bookmarks" className="gap-1.5 text-xs">
+                <Bookmark className="h-3.5 w-3.5" />
+                Bookmarks
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         </div>
+
+        {homeTab !== "library" ? (
+          <HomeGlobalNotes mode={homeTab} />
+        ) : (
+          <>
 
         {/* Continue Reading Hero Section (This Device + Newer Other Devices) */}
         {!loading && (continueReading.thisDevice || continueBook) && (
@@ -610,6 +657,8 @@ export default function LibraryPage() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </main>
     </div>

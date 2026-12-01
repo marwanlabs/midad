@@ -6,12 +6,12 @@ export async function GET(request: NextRequest) {
   try {
     const userId = await getCurrentUserId();
     const bookId = request.nextUrl.searchParams.get("bookId");
-    if (!bookId) {
-      return NextResponse.json({ error: "bookId is required" }, { status: 400 });
-    }
 
     const bookmarks = await prisma.bookmark.findMany({
-      where: { bookId, book: { userId } },
+      where: bookId ? { bookId, book: { userId } } : { book: { userId } },
+      include: {
+        book: { select: { id: true, title: true, author: true } },
+      },
       orderBy: { createdAt: "desc" },
     });
 
@@ -19,6 +19,7 @@ export async function GET(request: NextRequest) {
       bookmarks: bookmarks.map((b) => ({
         id: b.id,
         bookId: b.bookId,
+        book: b.book,
         cfi: b.cfi,
         chapterTitle: b.chapterTitle,
         progressPercentage: Number(b.progressPercentage ?? 0),

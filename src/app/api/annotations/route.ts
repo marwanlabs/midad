@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getCurrentUserId } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   try {
+    const userId = await getCurrentUserId();
     const bookId = request.nextUrl.searchParams.get("bookId");
     const annotations = await prisma.annotation.findMany({
-      where: bookId ? { bookId } : undefined,
+      where: bookId ? { bookId, book: { userId } } : { book: { userId } },
       include: {
-        book: { select: { id: true, title: true } },
+        book: { select: { id: true, title: true, author: true } },
       },
       orderBy: { createdAt: "desc" },
     });
