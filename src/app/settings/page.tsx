@@ -9,6 +9,7 @@ import {
   Highlighter,
   Monitor,
   Palette,
+  PenTool,
   Plus,
   Smartphone,
   Sparkles,
@@ -473,6 +474,37 @@ export default function SettingsPage() {
               />
             </div>
           )}
+
+          <Separator />
+
+          {/* Default Note Mode (Text vs Handwritten) */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <PenTool className="h-4 w-4 text-primary" />
+                <h2>Default Note Mode</h2>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Choose whether notes open as Text or Handwritten by default (you can always switch tabs or override per book).
+              </p>
+            </div>
+            <Tabs
+              value={readerSettings.defaultNoteMode}
+              onValueChange={(v) => {
+                updateReaderSettings({ defaultNoteMode: v as "text" | "handwritten" });
+                toast.success(
+                  v === "handwritten"
+                    ? "Default note mode set to Handwritten"
+                    : "Default note mode set to Text"
+                );
+              }}
+            >
+              <TabsList>
+                <TabsTrigger value="text">Text Note</TabsTrigger>
+                <TabsTrigger value="handwritten">Handwritten</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
         </section>
 
         {/* Highlight Colors & Global Meanings */}

@@ -26,6 +26,11 @@ import { PageFlipGrid } from "@/components/reader/page-flip-grid";
 import { QuoteExportDialog } from "@/components/reader/quote-export-dialog";
 import { ReadingClock } from "@/components/reader/reading-clock";
 import {
+  HandwritingCanvas,
+  HandwritingPreview,
+} from "@/components/reader/handwriting-canvas";
+import { NoteEditorDrawer } from "@/components/reader/note-editor-drawer";
+import {
   DEFAULT_USER_READER_SETTINGS,
   EMPTY_BOOK_READER_SETTINGS,
   cacheBookSettings,
@@ -58,6 +63,8 @@ import {
   Loader2,
   Minus,
   Palette,
+  Pencil,
+  PenTool,
   Plus,
   RotateCcw,
   Search,
@@ -469,6 +476,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
     text: string;
     hex?: string;
   } | null>(null);
+  const [editingAnnotation, setEditingAnnotation] =
+    useState<AnnotationRecord | null>(null);
+  const [handwritingInput, setHandwritingInput] = useState<string | null>(null);
+  const [selectionNoteMode, setSelectionNoteMode] = useState<"text" | "handwritten">(
+    "text"
+  );
   const [activeFootnote, setActiveFootnote] = useState<ResolvedFootnote | null>(null);
 
   // Global & Per-Book Reader Settings (PostgreSQL + localStorage cache)
@@ -1408,6 +1421,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
             setSelectedText(text);
             setSelectedCfi(cfiRange);
             setNoteInput("");
+            setHandwritingInput(null);
+            setSelectionNoteMode(resolvedConfigRef.current.defaultNoteMode);
             setCustomDef("");
             setOnlineTranslation(null);
             setAutoSavedId(null);
@@ -1814,6 +1829,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
       cfiRange: selectedCfi,
       highlightedText: selectedText,
       noteContent: noteInput.trim() || null,
+      handwrittenData: handwritingInput,
+      noteMode: selectionNoteMode,
       colorCode: highlightColor,
     };
     const fill = hexToRgba(
@@ -1849,6 +1866,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
         cfiRange: selectedCfi,
         highlightedText: selectedText,
         noteContent: noteInput.trim() || null,
+        handwrittenData: handwritingInput,
+        noteMode: selectionNoteMode,
         colorCode: highlightColor,
       };
       const nextList = [localAnn, ...annotationsRef.current];
@@ -1864,6 +1883,42 @@ export function EpubReader({ bookId }: { bookId: string }) {
       );
       toast.info("Highlight saved offline — will sync when back online");
       handleSelectionDrawerChange(false);
+    }
+  }
+
+  async function handleUpdateAnnotationNote(
+    ann: AnnotationRecord,
+    data: {
+      noteContent: string | null;
+      handwrittenData: string | null;
+      noteMode: "text" | "handwritten";
+    }
+  ) {
+    const nextList = annotationsRef.current.map((a) =>
+      a.id === ann.id
+        ? {
+            ...a,
+            noteContent: data.noteContent,
+            handwrittenData: data.handwrittenData,
+            noteMode: data.noteMode,
+          }
+        : a
+    );
+    setAnnotations(nextList);
+    await cacheBookAnnotations(bookId, nextList);
+    try {
+      const res = await fetch(`/api/annotations/${ann.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) throw new Error();
+      toast.success("Note updated");
+    } catch {
+      if (!ann.id.startsWith("offline-")) {
+        await enqueueSync("updateAnnotation", { id: ann.id, data });
+      }
+      toast.info("Updated offline — will sync when back online");
     }
   }
 
@@ -2375,8 +2430,23 @@ export function EpubReader({ bookId }: { bookId: string }) {
                                 {ann.noteContent}
                               </p>
                             )}
+                            {ann.handwrittenData && (
+                              <HandwritingPreview
+                                data={ann.handwrittenData}
+                                isDark={colors.isDark}
+                              />
+                            )}
                           </button>
                           <div className="flex shrink-0 items-center gap-0.5">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary"
+                              title="Edit text / handwritten note"
+                              onClick={() => setEditingAnnotation(ann)}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
                             <Button
                               variant="ghost"
                               size="icon"
@@ -2570,6 +2640,34 @@ export function EpubReader({ bookId }: { bookId: string }) {
                     <TabsTrigger value="global">Follow Global</TabsTrigger>
                     <TabsTrigger value="on">Show</TabsTrigger>
                     <TabsTrigger value="off">Hide</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+
+              {/* Default Note Mode (Per-Book Override) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Default Note Mode (This Book)
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Global: {globalSettings.defaultNoteMode === "handwritten" ? "Handwritten" : "Text"}
+                  </span>
+                </div>
+                <Tabs
+                  value={bookSettings.defaultNoteMode || "global"}
+                  onValueChange={(v) =>
+                    handleUpdateBookSettings({
+                      ...bookSettings,
+                      defaultNoteMode:
+                        v === "global" ? null : (v as "text" | "handwritten"),
+                    })
+                  }
+                >
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="global">Follow Global</TabsTrigger>
+                    <TabsTrigger value="text">Text</TabsTrigger>
+                    <TabsTrigger value="handwritten">Handwritten</TabsTrigger>
                   </TabsList>
                 </Tabs>
               </div>
@@ -3147,12 +3245,38 @@ export function EpubReader({ bookId }: { bookId: string }) {
                     </div>
                   );
                 })()}
-                <Input
-                  value={noteInput}
-                  onChange={(e) => setNoteInput(e.target.value)}
-                  placeholder="Optional note for this highlight..."
-                  dir="auto"
-                />
+                <Tabs
+                  value={selectionNoteMode}
+                  onValueChange={(v) =>
+                    setSelectionNoteMode(v as "text" | "handwritten")
+                  }
+                >
+                  <TabsList className="grid w-full grid-cols-2">
+                    <TabsTrigger value="text" className="gap-1.5 text-xs">
+                      <Type className="h-3.5 w-3.5" />
+                      Text Note {noteInput.trim() ? "•" : ""}
+                    </TabsTrigger>
+                    <TabsTrigger value="handwritten" className="gap-1.5 text-xs">
+                      <PenTool className="h-3.5 w-3.5" />
+                      Handwritten {handwritingInput ? "•" : ""}
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+
+                {selectionNoteMode === "text" ? (
+                  <Input
+                    value={noteInput}
+                    onChange={(e) => setNoteInput(e.target.value)}
+                    placeholder="Optional note for this highlight..."
+                    dir="auto"
+                  />
+                ) : (
+                  <HandwritingCanvas
+                    value={handwritingInput}
+                    onChange={setHandwritingInput}
+                    isDark={colors.isDark}
+                  />
+                )}
                 <div className="flex gap-2">
                   <Button size="sm" onClick={handleSaveHighlight} className="flex-1">
                     <Highlighter className="h-4 w-4" />
@@ -3209,6 +3333,23 @@ export function EpubReader({ bookId }: { bookId: string }) {
             }
           }
           rendition.display(href);
+        }}
+      />
+
+      {/* Dual-Tab Text & Handwritten Note Editor Drawer */}
+      <NoteEditorDrawer
+        open={Boolean(editingAnnotation)}
+        onOpenChange={(open) => {
+          if (!open) setEditingAnnotation(null);
+        }}
+        highlightedText={editingAnnotation?.highlightedText || ""}
+        initialText={editingAnnotation?.noteContent || null}
+        initialHandwriting={editingAnnotation?.handwrittenData || null}
+        defaultMode={resolvedConfig.defaultNoteMode}
+        isDark={colors.isDark}
+        onSave={async (data) => {
+          if (!editingAnnotation) return;
+          await handleUpdateAnnotationNote(editingAnnotation, data);
         }}
       />
 
