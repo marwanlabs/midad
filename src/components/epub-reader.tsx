@@ -24,6 +24,7 @@ import {
 } from "@/components/reader/location-timeline";
 import { PageFlipGrid } from "@/components/reader/page-flip-grid";
 import { QuoteExportDialog } from "@/components/reader/quote-export-dialog";
+import { ReadingClock } from "@/components/reader/reading-clock";
 import {
   DEFAULT_USER_READER_SETTINGS,
   EMPTY_BOOK_READER_SETTINGS,
@@ -1932,6 +1933,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </div>
       </header>
 
+      {/* Visible Reading Clock (Global + Per-Book Override) */}
+      <ReadingClock
+        visible={resolvedConfig.showClock}
+        format={resolvedConfig.clockFormat}
+        showHud={showHud}
+        fgColor={colors.fg}
+        surfaceColor={colors.surface}
+        borderColor={colors.border}
+      />
+
       {/* Main EPUB.js Canvas with Zero-Flash Fade-In & Swipe Page-Turn Animation */}
       <div
         className="relative flex-1 pt-14 pb-12"
@@ -2456,6 +2467,39 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   </Tabs>
                 </div>
               )}
+
+              {/* Visible Reading Clock (Per-Book Override) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Reading Clock (This Book)
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Global: {globalSettings.showClock ? "On" : "Off"}
+                  </span>
+                </div>
+                <Tabs
+                  value={
+                    bookSettings.showClock === null
+                      ? "global"
+                      : bookSettings.showClock
+                        ? "on"
+                        : "off"
+                  }
+                  onValueChange={(v) =>
+                    handleUpdateBookSettings({
+                      ...bookSettings,
+                      showClock: v === "global" ? null : v === "on",
+                    })
+                  }
+                >
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="global">Follow Global</TabsTrigger>
+                    <TabsTrigger value="on">Show</TabsTrigger>
+                    <TabsTrigger value="off">Hide</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
 
               {/* Kindle Reading Progress Display */}
               <div className="space-y-2">

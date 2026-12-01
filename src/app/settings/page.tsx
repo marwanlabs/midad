@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   BookA,
   Check,
+  Clock,
   Globe,
   Highlighter,
   Monitor,
@@ -353,6 +354,45 @@ export default function SettingsPage() {
               })}
             </div>
           </div>
+        </section>
+
+        {/* Reading Experience (Clock, Controls, Animations, Notes) */}
+        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <Clock className="h-4 w-4 text-primary" />
+                <h2>Visible Reading Clock</h2>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Show a subtle live clock while reading (can also be overridden per book).
+              </p>
+            </div>
+            <Switch
+              checked={readerSettings.showClock}
+              onCheckedChange={(checked) => {
+                updateReaderSettings({ showClock: checked });
+                toast.success(checked ? "Reading clock enabled" : "Reading clock hidden");
+              }}
+            />
+          </div>
+
+          {readerSettings.showClock && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border bg-background/60 px-3 py-2">
+              <span className="text-xs font-medium">Clock Format</span>
+              <Tabs
+                value={readerSettings.clockFormat}
+                onValueChange={(v) =>
+                  updateReaderSettings({ clockFormat: v as "12h" | "24h" })
+                }
+              >
+                <TabsList>
+                  <TabsTrigger value="12h">12-hour</TabsTrigger>
+                  <TabsTrigger value="24h">24-hour</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
         </section>
 
         {/* Highlight Colors & Global Meanings */}
