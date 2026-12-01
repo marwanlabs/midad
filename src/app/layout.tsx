@@ -82,7 +82,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: INIT_SCRIPT }} />
       </head>
-      <body className="min-h-dvh font-sans antialiased">
+      <body suppressHydrationWarning className="min-h-dvh font-sans antialiased">
         <ThemeProvider>
           <I18nProvider>
             <PwaProvider>
