@@ -6,6 +6,7 @@ export interface DomHighlightItem {
   id: string;
   cfiRange: string;
   fill: string;
+  selectedText?: string;
 }
 
 /**
@@ -34,16 +35,37 @@ export function clearDomHighlights(doc: Document): void {
 }
 
 /**
- * Wraps every text node segment inside a DOM Range with an inline <mark> element.
- * Because <mark> lives directly inside the text flow, highlights NEVER drift or
- * misalign on RTL Arabic, custom Google Fonts, or CSS scale() zoom-out transforms,
- * and NEVER create an SVG overlay that blocks 3-zone tap navigation.
+ * Clears all injected <mark> elements from every currently rendered iframe in a Rendition.
+ * MUST be called before rendition.display(cfi) so epubjs's EpubCFI.toRange() always
+ * resolves against the unmutated EPUB DOM and never throws IndexSizeError.
  */
-function wrapRangeInMarks(
+export function clearDomHighlightsFromRendition(rendition: Rendition): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const contentsList = (rendition.getContents() as any) || [];
+    const arr = Array.isArray(contentsList) ? contentsList : [contentsList];
+    for (const contents of arr) {
+      const doc: Document | undefined = contents?.document;
+      if (doc) clearDomHighlights(doc);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+interface TextSlice {
+  annId: string;
+  fill: string;
+  start: number;
+  end: number;
+}
+
+function collectSlicesFromRange(
   doc: Document,
   range: Range,
   annId: string,
-  fill: string
+  fill: string,
+  slicesByNode: Map<Text, TextSlice[]>
 ): void {
   const root =
     range.commonAncestorContainer.nodeType === Node.TEXT_NODE
@@ -51,52 +73,67 @@ function wrapRangeInMarks(
       : range.commonAncestorContainer;
   if (!root) return;
 
-  const textNodes: Text[] = [];
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node: Node | null;
   while ((node = walker.nextNode())) {
     if (!node.nodeValue || !node.nodeValue.trim()) continue;
     try {
-      if (range.intersectsNode(node)) {
-        textNodes.push(node as Text);
-      }
+      if (!range.intersectsNode(node)) continue;
     } catch {
-      // ignore detached nodes
+      continue;
     }
-  }
 
-  for (const textNode of textNodes) {
+    const textNode = node as Text;
+    const len = textNode.nodeValue?.length ?? 0;
     const start =
-      textNode === range.startContainer ? range.startOffset : 0;
+      textNode === range.startContainer ? Math.max(0, Math.min(range.startOffset, len)) : 0;
     const end =
-      textNode === range.endContainer
-        ? range.endOffset
-        : textNode.nodeValue?.length ?? 0;
+      textNode === range.endContainer ? Math.max(0, Math.min(range.endOffset, len)) : len;
 
     if (end <= start) continue;
 
-    try {
-      const subRange = doc.createRange();
-      subRange.setStart(textNode, start);
-      subRange.setEnd(textNode, end);
+    const list = slicesByNode.get(textNode) || [];
+    list.push({ annId, fill, start, end });
+    slicesByNode.set(textNode, list);
+  }
+}
 
-      const mark = doc.createElement("mark");
-      mark.setAttribute("data-midad-ann-id", annId);
-      mark.style.backgroundColor = fill;
-      mark.style.color = "inherit";
-      mark.style.borderRadius = "3px";
-      mark.style.padding = "0 1px";
-      mark.style.cursor = "pointer";
-      subRange.surroundContents(mark);
-    } catch {
-      // skip if a sub-range cannot be surrounded cleanly
+/**
+ * Fallback range resolver when an existing highlight's CFI offset was recorded
+ * against a slightly different DOM (e.g. a paragraph that already had a <mark>).
+ * Only runs when the highlight's CFI belongs to the currently rendered spine section.
+ */
+function findTextRangeInDocument(doc: Document, needle: string): Range | null {
+  const clean = needle.trim();
+  if (clean.length < 2 || !doc.body) return null;
+
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const val = node.nodeValue;
+    if (!val) continue;
+    const idx = val.indexOf(clean);
+    if (idx !== -1) {
+      try {
+        const r = doc.createRange();
+        r.setStart(node, idx);
+        r.setEnd(node, idx + clean.length);
+        return r;
+      } catch {
+        return null;
+      }
     }
   }
+  return null;
 }
 
 /**
  * Applies all highlights for the currently rendered EPUB.js contents using
  * native inline <mark> elements instead of epubjs's SVG marks-pane overlay.
+ *
+ * Resolves ALL highlight ranges against the clean, unmutated DOM FIRST, then
+ * wraps text slices in descending offset order per text node so multiple
+ * highlights in the same paragraph never corrupt each other's CFI offsets.
  */
 export function applyDomHighlightsToRendition(
   rendition: Rendition,
@@ -113,19 +150,79 @@ export function applyDomHighlightsToRendition(
 
       clearDomHighlights(doc);
 
+      const cfiBase: string = contents?.cfiBase || "";
+      const slicesByNode = new Map<Text, TextSlice[]>();
+
+      // Phase 1: Resolve all ranges on the clean, unmutated DOM
       for (const item of items) {
+        let range: Range | null = null;
         try {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const range: Range | null = (contents as any).range?.(item.cfiRange) || null;
-          if (range && !range.collapsed) {
-            wrapRangeInMarks(doc, range, item.id, item.fill);
-          }
+          range = (contents as any).range?.(item.cfiRange) || null;
         } catch {
-          // CFI belongs to a different chapter — skip silently
+          range = null;
+        }
+
+        // Same-chapter text fallback if CFI offset was shifted
+        if (
+          (!range || range.collapsed) &&
+          item.selectedText &&
+          cfiBase &&
+          item.cfiRange.includes(cfiBase)
+        ) {
+          range = findTextRangeInDocument(doc, item.selectedText);
+        }
+
+        if (range && !range.collapsed) {
+          collectSlicesFromRange(doc, range, item.id, item.fill, slicesByNode);
+        }
+      }
+
+      // Phase 2: Wrap slices back-to-front per text node so earlier offsets stay valid
+      for (const [textNode, slices] of slicesByNode.entries()) {
+        // Sort descending by start offset
+        slices.sort((a, b) => b.start - a.start);
+        let lastStart = Infinity;
+
+        for (const slice of slices) {
+          const clampedEnd = Math.min(slice.end, lastStart);
+          if (clampedEnd <= slice.start) continue;
+          lastStart = slice.start;
+
+          try {
+            const subRange = doc.createRange();
+            subRange.setStart(textNode, slice.start);
+            subRange.setEnd(textNode, clampedEnd);
+
+            const mark = doc.createElement("mark");
+            mark.setAttribute("data-midad-ann-id", slice.annId);
+            mark.style.backgroundColor = slice.fill;
+            mark.style.color = "inherit";
+            mark.style.borderRadius = "3px";
+            mark.style.padding = "0 1px";
+            mark.style.cursor = "pointer";
+            subRange.surroundContents(mark);
+          } catch {
+            // skip if a sub-range cannot be surrounded cleanly
+          }
         }
       }
     }
   } catch {
     // ignore
   }
+}
+
+/**
+ * Strips a CFI range/character offset down to its chapter-level base CFI
+ * (e.g. "epubcfi(/6/14!/4/2/1:216)" -> "epubcfi(/6/14!/4/2)") as a safe
+ * fallback when epubjs throws IndexSizeError on a stale character offset.
+ */
+export function toFallbackChapterCfi(cfi: string): string | null {
+  if (!cfi.startsWith("epubcfi(")) return null;
+  const bangIdx = cfi.indexOf("!");
+  if (bangIdx === -1) return null;
+  // Take up to the first element step after "!" without comma or character offset
+  const base = cfi.slice(0, bangIdx + 1) + "/4)";
+  return base !== cfi ? base : null;
 }

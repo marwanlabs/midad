@@ -126,7 +126,11 @@ import {
   resolveFootnoteFromBook,
   type ResolvedFootnote,
 } from "@/lib/epub-footnotes";
-import { applyDomHighlightsToRendition } from "@/lib/epub-highlights";
+import {
+  applyDomHighlightsToRendition,
+  clearDomHighlightsFromRendition,
+  toFallbackChapterCfi,
+} from "@/lib/epub-highlights";
 import { DEFAULT_TYPOGRAPHY, loadAppSettings } from "@/lib/reader-settings";
 import { getOrCreateDeviceIdentity } from "@/lib/device-identity";
 import { isArabicText, normalizeArabic } from "@/lib/utils";
@@ -731,6 +735,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
       id: ann.id,
       cfiRange: ann.cfiRange,
       fill: hexToRgba(resolveColorHex(ann.colorCode, palette), 0.42),
+      selectedText: ann.highlightedText,
     }));
     applyDomHighlightsToRendition(rendition, items);
   }, []);
@@ -1002,6 +1007,34 @@ export function EpubReader({ bookId }: { bookId: string }) {
           defaultDirection: rtl ? "rtl" : "ltr",
         });
         renditionRef.current = rendition;
+
+        // Wrap rendition.display so inline <mark> highlights are always unwrapped
+        // before epubjs resolves a CFI (preventing IndexSizeError in EpubCFI.toRange),
+        // with a safe chapter-level fallback and automatic highlight re-application.
+        const rawDisplay = rendition.display.bind(rendition);
+        rendition.display = (async (target?: string) => {
+          clearDomHighlightsFromRendition(rendition);
+          try {
+            const result = await rawDisplay(target);
+            if (mounted) reapplyHighlights(rendition);
+            return result;
+          } catch (err) {
+            if (typeof target === "string") {
+              const fallback = toFallbackChapterCfi(target);
+              if (fallback) {
+                try {
+                  const res = await rawDisplay(fallback);
+                  if (mounted) reapplyHighlights(rendition);
+                  return res;
+                } catch {
+                  // fall through
+                }
+              }
+            }
+            if (mounted) reapplyHighlights(rendition);
+            throw err;
+          }
+        }) as typeof rendition.display;
 
         // Inject dark/theme CSS & Google Font BEFORE chapter paints (zero white flash)
         // + intercept clicks on Arabic/EPUB footnotes for Kindle-style pop-ups
