@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   title: "Midad — Personal EPUB Reader & Vocabulary Builder",
   description:
     "Self-hosted, mobile-first EPUB Reader with Arabic/English RTL support, offline dictionary, and vocabulary builder.",
-  manifest: "/manifest.json",
+  manifest: "/manifest.json?v=2",
   icons: {
     icon: [
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },

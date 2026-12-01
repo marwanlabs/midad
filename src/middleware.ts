@@ -4,7 +4,7 @@ const isPublicRoute = createRouteMatcher([
   "/welcome(.*)",
   "/sign-in(.*)",
   "/sign-up(.*)",
-  "/manifest.json",
+  "/manifest.json(.*)",
   "/sw.js",
   "/icon.svg",
   "/icon-192.png",
