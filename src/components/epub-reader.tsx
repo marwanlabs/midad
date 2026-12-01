@@ -23,6 +23,7 @@ import {
   type TimelineEntry,
 } from "@/components/reader/location-timeline";
 import { PageFlipGrid } from "@/components/reader/page-flip-grid";
+import { QuoteExportDialog } from "@/components/reader/quote-export-dialog";
 import {
   DEFAULT_USER_READER_SETTINGS,
   EMPTY_BOOK_READER_SETTINGS,
@@ -49,6 +50,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Highlighter,
+  Image as ImageIcon,
   Languages,
   LayoutGrid,
   List,
@@ -462,6 +464,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [selectionOpen, setSelectionOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [pageFlipOpen, setPageFlipOpen] = useState(false);
+  const [quoteExportTarget, setQuoteExportTarget] = useState<{
+    text: string;
+    hex?: string;
+  } | null>(null);
   const [activeFootnote, setActiveFootnote] = useState<ResolvedFootnote | null>(null);
 
   // Global & Per-Book Reader Settings (PostgreSQL + localStorage cache)
@@ -2315,14 +2321,30 @@ export function EpubReader({ bookId }: { bookId: string }) {
                               </p>
                             )}
                           </button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleDeleteAnnotation(ann)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary"
+                              title="Export quote as PNG"
+                              onClick={() =>
+                                setQuoteExportTarget({
+                                  text: ann.highlightedText,
+                                  hex: colorInfo.hex,
+                                })
+                              }
+                            >
+                              <ImageIcon className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                              onClick={() => handleDeleteAnnotation(ann)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </div>
                       );
                     })}
@@ -3014,10 +3036,26 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   placeholder="Optional note for this highlight..."
                   dir="auto"
                 />
-                <Button size="sm" onClick={handleSaveHighlight} className="w-full">
-                  <Highlighter className="h-4 w-4" />
-                  {t("saveHighlight")}
-                </Button>
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={handleSaveHighlight} className="flex-1">
+                    <Highlighter className="h-4 w-4" />
+                    {t("saveHighlight")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const activeHex = resolveColorHex(
+                        highlightColor,
+                        resolvedConfig.colors
+                      );
+                      setQuoteExportTarget({ text: selectedText, hex: activeHex });
+                    }}
+                  >
+                    <ImageIcon className="h-4 w-4" />
+                    Quote PNG
+                  </Button>
+                </div>
               </div>
             </div>
           </ScrollArea>
@@ -3055,6 +3093,19 @@ export function EpubReader({ bookId }: { bookId: string }) {
           }
           rendition.display(href);
         }}
+      />
+
+      {/* Quote-to-PNG Export Studio */}
+      <QuoteExportDialog
+        open={Boolean(quoteExportTarget)}
+        onOpenChange={(open) => {
+          if (!open) setQuoteExportTarget(null);
+        }}
+        quote={quoteExportTarget?.text || ""}
+        bookTitle={meta?.title || "Book"}
+        bookAuthor={meta?.author || null}
+        googleFont={prefs.googleFont}
+        highlightHex={quoteExportTarget?.hex}
       />
 
       {/* Highlight Color Legend & Custom Colors Drawer */}
