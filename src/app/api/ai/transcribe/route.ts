@@ -63,8 +63,20 @@ export async function POST(request: NextRequest) {
 
     // Groq, OpenAI, or Self-Hosted OpenAI-Compatible (/audio/transcriptions)
     const upstreamForm = new FormData();
-    const ext = audio.type.includes("mp4") ? "mp4" : "webm";
-    upstreamForm.append("file", audio, `dictation.${ext}`);
+    const originalName =
+      "name" in audio && typeof audio.name === "string" && audio.name
+        ? audio.name
+        : "";
+    const ext = audio.type.includes("mp4") || audio.type.includes("m4a")
+      ? "m4a"
+      : audio.type.includes("ogg")
+        ? "ogg"
+        : audio.type.includes("wav")
+          ? "wav"
+          : audio.type.includes("mpeg") || audio.type.includes("mp3")
+            ? "mp3"
+            : "webm";
+    upstreamForm.append("file", audio, originalName || `dictation.${ext}`);
     upstreamForm.append("model", dict.model || "whisper-1");
     if (language) upstreamForm.append("language", language);
 
