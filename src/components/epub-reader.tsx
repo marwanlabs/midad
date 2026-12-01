@@ -30,6 +30,13 @@ import {
   HandwritingPreview,
 } from "@/components/reader/handwriting-canvas";
 import { NoteEditorDrawer } from "@/components/reader/note-editor-drawer";
+import { useVoiceDictation } from "@/components/reader/use-voice-dictation";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   DEFAULT_USER_READER_SETTINGS,
   EMPTY_BOOK_READER_SETTINGS,
@@ -52,15 +59,19 @@ import {
   BookA,
   Bookmark,
   BookMarked,
+  Bot,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Highlighter,
   Image as ImageIcon,
   Languages,
   LayoutGrid,
   List,
   Loader2,
+  Mic,
   Minus,
   Palette,
   Pencil,
@@ -70,11 +81,13 @@ import {
   Search,
   Monitor,
   Smartphone,
+  Square,
   Tablet,
   Sparkles,
   Trash2,
   Type,
   Undo2,
+  Wand2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -482,7 +495,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [selectionNoteMode, setSelectionNoteMode] = useState<"text" | "handwritten">(
     "text"
   );
+  const [aiExplanation, setAiExplanation] = useState<string | null>(null);
+  const [explainingAi, setExplainingAi] = useState(false);
+  const [improvingNote, setImprovingNote] = useState(false);
   const [activeFootnote, setActiveFootnote] = useState<ResolvedFootnote | null>(null);
+
+  const selectionDictation = useVoiceDictation((transcript) => {
+    setNoteInput((prev) =>
+      prev.trim() ? `${prev.trim()} ${transcript}` : transcript
+    );
+  });
 
   // Global & Per-Book Reader Settings (PostgreSQL + localStorage cache)
   const [globalSettings, setGlobalSettings] = useState<UserReaderSettings>(
@@ -1460,6 +1482,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
             setSelectedCfi(cfiRange);
             setNoteInput("");
             setHandwritingInput(null);
+            setAiExplanation(null);
             setSelectionNoteMode(resolvedConfigRef.current.defaultNoteMode);
             setCustomDef("");
             setOnlineTranslation(null);
@@ -1857,6 +1880,65 @@ export function EpubReader({ bookId }: { bookId: string }) {
       await enqueueSync("createVocab", payload);
       toast.info("Saved offline — will sync when back online");
       handleSelectionDrawerChange(false);
+    }
+  }
+
+  async function handleExplainSelection(styleId?: string) {
+    if (!selectedText.trim()) return;
+    setExplainingAi(true);
+    try {
+      const res = await fetch("/api/ai/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "explain",
+          text: selectedText,
+          context: meta?.title || undefined,
+          styleId: styleId || globalSettings.aiConfig.defaultExplainStyleId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Failed to explain passage");
+        return;
+      }
+      setAiExplanation(data.result || "");
+    } catch {
+      toast.error("Could not reach AI provider");
+    } finally {
+      setExplainingAi(false);
+    }
+  }
+
+  async function handleImproveSelectionNote(styleId?: string) {
+    if (!noteInput.trim()) {
+      toast.error("Write or dictate a note first");
+      return;
+    }
+    setImprovingNote(true);
+    try {
+      const res = await fetch("/api/ai/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task: "improve",
+          text: noteInput,
+          styleId: styleId || globalSettings.aiConfig.defaultImproveStyleId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Failed to improve note");
+        return;
+      }
+      if (data.result) {
+        setNoteInput(data.result);
+        toast.success(`Improved (${data.styleName || "AI"})`);
+      }
+    } catch {
+      toast.error("Could not reach AI provider");
+    } finally {
+      setImprovingNote(false);
     }
   }
 
@@ -3273,6 +3355,107 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 </Button>
               </div>
 
+              {/* Explain with AI Card (BYOK) */}
+              <div className="space-y-2 rounded-xl border bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <Bot className="h-3.5 w-3.5 text-primary" />
+                    Explain with AI
+                  </span>
+                  <div className="inline-flex items-center">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-7 rounded-e-none px-2.5 text-xs"
+                      disabled={explainingAi}
+                      onClick={() => handleExplainSelection()}
+                    >
+                      {explainingAi ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      <span>{explainingAi ? "Explaining..." : "Explain"}</span>
+                    </Button>
+                    {globalSettings.aiConfig.explainStyles.filter((s) => s.enabled).length > 1 && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 rounded-s-none border-s px-1.5"
+                            disabled={explainingAi}
+                            aria-label="Choose explanation style"
+                          >
+                            <ChevronDown className="h-3 w-3" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {globalSettings.aiConfig.explainStyles
+                            .filter((s) => s.enabled)
+                            .map((s) => (
+                              <DropdownMenuItem
+                                key={s.id}
+                                onClick={() => handleExplainSelection(s.id)}
+                              >
+                                {s.name}
+                                {s.id === globalSettings.aiConfig.defaultExplainStyleId
+                                  ? " (Default)"
+                                  : ""}
+                              </DropdownMenuItem>
+                            ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                </div>
+
+                {aiExplanation && (
+                  <div className="space-y-2 rounded-lg border bg-background/80 p-2.5">
+                    <p
+                      className="whitespace-pre-wrap text-sm leading-relaxed"
+                      dir="auto"
+                    >
+                      {aiExplanation}
+                    </p>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(aiExplanation).catch(() => {});
+                          toast.success("Copied explanation");
+                        }}
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copy
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          setSelectionNoteMode("text");
+                          setNoteInput((prev) =>
+                            prev.trim()
+                              ? `${prev.trim()}\n\n${aiExplanation}`
+                              : aiExplanation
+                          );
+                          toast.success("Inserted into note");
+                        }}
+                      >
+                        Insert into Note
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Highlight & Note Section */}
               <div className="space-y-3 rounded-xl border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3337,12 +3520,92 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 </Tabs>
 
                 {selectionNoteMode === "text" ? (
-                  <Input
-                    value={noteInput}
-                    onChange={(e) => setNoteInput(e.target.value)}
-                    placeholder="Optional note for this highlight..."
-                    dir="auto"
-                  />
+                  <div className="space-y-2">
+                    <Input
+                      value={noteInput}
+                      onChange={(e) => setNoteInput(e.target.value)}
+                      placeholder="Optional note for this highlight..."
+                      dir="auto"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={selectionDictation.isRecording ? "destructive" : "outline"}
+                        className="h-7 px-2 text-xs"
+                        onClick={selectionDictation.toggle}
+                        disabled={selectionDictation.isTranscribing}
+                        title="Dictate note (BYOK)"
+                      >
+                        {selectionDictation.isTranscribing ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : selectionDictation.isRecording ? (
+                          <Square className="h-3 w-3 fill-current" />
+                        ) : (
+                          <Mic className="h-3 w-3" />
+                        )}
+                        <span>
+                          {selectionDictation.isTranscribing
+                            ? "Transcribing..."
+                            : selectionDictation.isRecording
+                              ? "Stop"
+                              : "Dictate"}
+                        </span>
+                      </Button>
+
+                      <div className="inline-flex items-center">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 rounded-e-none px-2 text-xs"
+                          disabled={improvingNote || !noteInput.trim()}
+                          onClick={() => handleImproveSelectionNote()}
+                          title="Improve writing with default AI style"
+                        >
+                          {improvingNote ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Wand2 className="h-3 w-3" />
+                          )}
+                          <span>Improve</span>
+                        </Button>
+                        {globalSettings.aiConfig.improveStyles.filter((s) => s.enabled)
+                          .length > 1 && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 rounded-s-none border-s-0 px-1.5"
+                                disabled={improvingNote || !noteInput.trim()}
+                                aria-label="Choose improve writing style"
+                              >
+                                <ChevronDown className="h-3 w-3" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              {globalSettings.aiConfig.improveStyles
+                                .filter((s) => s.enabled)
+                                .map((s) => (
+                                  <DropdownMenuItem
+                                    key={s.id}
+                                    onClick={() => handleImproveSelectionNote(s.id)}
+                                  >
+                                    {s.name}
+                                    {s.id ===
+                                    globalSettings.aiConfig.defaultImproveStyleId
+                                      ? " (Default)"
+                                      : ""}
+                                  </DropdownMenuItem>
+                                ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 ) : (
                   <HandwritingCanvas
                     value={handwritingInput}
@@ -3419,6 +3682,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
         initialText={editingAnnotation?.noteContent || null}
         initialHandwriting={editingAnnotation?.handwrittenData || null}
         defaultMode={resolvedConfig.defaultNoteMode}
+        aiConfig={globalSettings.aiConfig}
         isDark={colors.isDark}
         onSave={async (data) => {
           if (!editingAnnotation) return;

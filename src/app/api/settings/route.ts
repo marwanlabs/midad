@@ -7,6 +7,7 @@ import {
   sanitizeHighlightColors,
   type UserReaderSettings,
 } from "@/lib/reader-config";
+import { sanitizeAiConfig } from "@/lib/ai-config";
 
 export async function GET() {
   try {
@@ -25,6 +26,7 @@ export async function GET() {
       volumeKeyTurn: row.volumeKeyTurn,
       volumeKeyInvert: row.volumeKeyInvert,
       defaultNoteMode: row.defaultNoteMode === "handwritten" ? "handwritten" : "text",
+      aiConfig: sanitizeAiConfig(row.aiConfig),
     };
 
     return NextResponse.json({ settings });
@@ -60,6 +62,7 @@ export async function PUT(request: NextRequest) {
         : DEFAULT_USER_READER_SETTINGS.volumeKeyInvert;
     const defaultNoteMode =
       body.defaultNoteMode === "handwritten" ? "handwritten" : "text";
+    const aiConfig = sanitizeAiConfig(body.aiConfig);
 
     const saved = await prisma.userSettings.upsert({
       where: { userId },
@@ -72,6 +75,7 @@ export async function PUT(request: NextRequest) {
         volumeKeyTurn,
         volumeKeyInvert,
         defaultNoteMode,
+        aiConfig: aiConfig as unknown as Prisma.InputJsonValue,
       },
       create: {
         userId,
@@ -83,6 +87,7 @@ export async function PUT(request: NextRequest) {
         volumeKeyTurn,
         volumeKeyInvert,
         defaultNoteMode,
+        aiConfig: aiConfig as unknown as Prisma.InputJsonValue,
       },
     });
 
@@ -95,6 +100,7 @@ export async function PUT(request: NextRequest) {
       volumeKeyTurn: saved.volumeKeyTurn,
       volumeKeyInvert: saved.volumeKeyInvert,
       defaultNoteMode: saved.defaultNoteMode === "handwritten" ? "handwritten" : "text",
+      aiConfig: sanitizeAiConfig(saved.aiConfig),
     };
 
     return NextResponse.json({ settings });

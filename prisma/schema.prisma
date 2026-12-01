@@ -150,6 +150,7 @@ model UserSettings {
   volumeKeyTurn     Boolean  @default(false) @map("volume_key_turn")
   volumeKeyInvert   Boolean  @default(false) @map("volume_key_invert")
   defaultNoteMode   String   @default("text") @map("default_note_mode") @db.VarChar(20)
+  aiConfig          Json?    @map("ai_config")
   updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("user_settings")
