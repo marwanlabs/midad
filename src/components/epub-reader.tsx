@@ -126,6 +126,7 @@ import {
   resolveFootnoteFromBook,
   type ResolvedFootnote,
 } from "@/lib/epub-footnotes";
+import { applyDomHighlightsToRendition } from "@/lib/epub-highlights";
 import { DEFAULT_TYPOGRAPHY, loadAppSettings } from "@/lib/reader-settings";
 import { getOrCreateDeviceIdentity } from "@/lib/device-identity";
 import { isArabicText, normalizeArabic } from "@/lib/utils";
@@ -723,45 +724,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
     toast.success("Typography reset to default");
   }
 
-  // Re-apply highlights cleanly after font/layout changes
+  // Re-apply highlights cleanly using inline DOM <mark> elements (zero RTL/zoom misalignment & zero SVG click-blocking)
   const reapplyHighlights = useCallback((rendition: Rendition) => {
     const palette = resolvedConfigRef.current.colors;
-    for (const ann of annotationsRef.current) {
-      const hex = resolveColorHex(ann.colorCode, palette);
-      const fill = hexToRgba(hex, 0.45);
-      try {
-        rendition.annotations.remove(ann.cfiRange, "highlight");
-      } catch {
-        // ignore
-      }
-      try {
-        rendition.annotations.highlight(
-          ann.cfiRange,
-          { id: ann.id },
-          () => {
-            const latest =
-              annotationsRef.current.find((a) => a.id === ann.id) || ann;
-            setEditingAnnotation(latest);
-          },
-          undefined,
-          { fill, "fill-opacity": "0.45" }
-        );
-      } catch {
-        // ignore
-      }
-    }
+    const items = annotationsRef.current.map((ann) => ({
+      id: ann.id,
+      cfiRange: ann.cfiRange,
+      fill: hexToRgba(resolveColorHex(ann.colorCode, palette), 0.42),
+    }));
+    applyDomHighlightsToRendition(rendition, items);
   }, []);
-
-  // Re-align SVG highlight rects after zooming back into fullscreen (scale(0.86) -> scale(1))
-  useEffect(() => {
-    if (showHud) return;
-    const timer = setTimeout(() => {
-      if (renditionRef.current) {
-        reapplyHighlights(renditionRef.current);
-      }
-    }, 320);
-    return () => clearTimeout(timer);
-  }, [showHud, reapplyHighlights]);
 
   // Apply styles to all active EPUB iframes whenever prefs change
   useEffect(() => {
@@ -1091,6 +1063,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
               prefsRef.current,
               isRtlBookRef.current
             );
+            reapplyHighlights(rendition);
 
             contents.document.addEventListener("keydown", (e: KeyboardEvent) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -1350,6 +1323,21 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 }
                 const sel = contents.document.defaultView?.getSelection()?.toString().trim();
                 if (sel && sel.length > 0) return;
+
+                // Tapping an existing inline <mark> highlight opens the Highlight & Note editor
+                const markEl = target?.closest(
+                  "mark[data-midad-ann-id]"
+                ) as HTMLElement | null;
+                if (markEl) {
+                  const annId = markEl.getAttribute("data-midad-ann-id");
+                  const found = annotationsRef.current.find((a) => a.id === annId);
+                  if (found) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setEditingAnnotation(found);
+                    return;
+                  }
+                }
 
                 const iframe = viewerRef.current?.querySelector("iframe");
                 const iframeRect = iframe?.getBoundingClientRect();
@@ -2114,19 +2102,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
       const savedAnn: AnnotationRecord = data.annotation;
       const nextList = [savedAnn, ...annotationsRef.current];
       setAnnotations(nextList);
+      annotationsRef.current = nextList;
       cacheBookAnnotations(bookId, nextList);
 
-      renditionRef.current?.annotations.highlight(
-        selectedCfi,
-        { id: savedAnn.id },
-        () => {
-          const latest =
-            annotationsRef.current.find((a) => a.id === savedAnn.id) || savedAnn;
-          setEditingAnnotation(latest);
-        },
-        undefined,
-        { fill, "fill-opacity": "0.45" }
-      );
+      if (renditionRef.current) {
+        reapplyHighlights(renditionRef.current);
+      }
 
       toast.success("Highlight saved");
       handleSelectionDrawerChange(false);
@@ -2142,19 +2123,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
       };
       const nextList = [localAnn, ...annotationsRef.current];
       setAnnotations(nextList);
+      annotationsRef.current = nextList;
       await cacheBookAnnotations(bookId, nextList);
       await enqueueSync("createAnnotation", payload);
-      renditionRef.current?.annotations.highlight(
-        selectedCfi,
-        { id: localAnn.id },
-        () => {
-          const latest =
-            annotationsRef.current.find((a) => a.id === localAnn.id) || localAnn;
-          setEditingAnnotation(latest);
-        },
-        undefined,
-        { fill, "fill-opacity": "0.45" }
-      );
+      if (renditionRef.current) {
+        reapplyHighlights(renditionRef.current);
+      }
       toast.info("Highlight saved offline — will sync when back online");
       handleSelectionDrawerChange(false);
     }
@@ -2205,7 +2179,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
   async function handleDeleteAnnotation(ann: AnnotationRecord) {
     const nextList = annotationsRef.current.filter((a) => a.id !== ann.id);
     setAnnotations(nextList);
-    renditionRef.current?.annotations.remove(ann.cfiRange, "highlight");
+    annotationsRef.current = nextList;
+    if (renditionRef.current) {
+      reapplyHighlights(renditionRef.current);
+    }
     await cacheBookAnnotations(bookId, nextList);
     try {
       const res = await fetch(`/api/annotations/${ann.id}`, { method: "DELETE" });
