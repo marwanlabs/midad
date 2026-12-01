@@ -1,0 +1,18 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Cloudflare Quick Tunnel (HTTPS)",
+      "type": "shell",
+      "command": "cloudflared",
+      "args": ["tunnel", "--url", "http://localhost:3000"],
+      "isBackground": true,
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}
