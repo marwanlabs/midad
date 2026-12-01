@@ -1019,7 +1019,56 @@ export function EpubReader({ bookId }: { bookId: string }) {
         // Inject dark/theme CSS & Google Font BEFORE chapter paints (zero white flash)
         // + intercept clicks on Arabic/EPUB footnotes for Kindle-style pop-ups
         // + mouse wheel page turning in paginated mode
+        // + deferred text-selection settle so touch long-press / handle dragging finishes before opening drawer
         let lastWheelTs = 0;
+        let isIframePointerDown = false;
+        let lastPointerWasTouch = false;
+        let selectionSettleTimer: ReturnType<typeof setTimeout> | null = null;
+        let pendingSelection: {
+          cfiRange: string;
+          contents: {
+            window: Window;
+            cfiFromRange?: (range: Range) => string;
+          };
+        } | null = null;
+
+        const clearSelectionSettleTimer = () => {
+          if (selectionSettleTimer) {
+            clearTimeout(selectionSettleTimer);
+            selectionSettleTimer = null;
+          }
+        };
+
+        const scheduleSelectionOpen = (
+          openFn: (
+            cfiRange: string,
+            contents: { window: Window; cfiFromRange?: (range: Range) => string }
+          ) => void
+        ) => {
+          clearSelectionSettleTimer();
+          if (isIframePointerDown || !pendingSelection) return;
+          const delay = lastPointerWasTouch ? 550 : 120;
+          selectionSettleTimer = setTimeout(() => {
+            selectionSettleTimer = null;
+            if (isIframePointerDown || !pendingSelection) return;
+            const current = pendingSelection;
+            pendingSelection = null;
+            const sel = current.contents.window.getSelection();
+            const finalText = sel?.toString().trim() || "";
+            if (!finalText) return;
+            let finalCfi = current.cfiRange;
+            try {
+              if (sel && sel.rangeCount > 0 && current.contents.cfiFromRange) {
+                const computed = current.contents.cfiFromRange(sel.getRangeAt(0));
+                if (computed) finalCfi = computed;
+              }
+            } catch {
+              // keep original cfiRange
+            }
+            openFn(finalCfi, current.contents);
+          }, delay);
+        };
+
         rendition.hooks.content.register(
           (contents: { document: Document; section?: { href?: string } }) => {
             injectEpubDocumentStyles(
@@ -1221,9 +1270,33 @@ export function EpubReader({ bookId }: { bookId: string }) {
               "pointerdown",
               (e: PointerEvent) => {
                 pointerDownPos = { x: e.screenX, y: e.screenY };
+                isIframePointerDown = true;
+                lastPointerWasTouch = e.pointerType === "touch" || e.pointerType === "pen";
+                clearSelectionSettleTimer();
               },
               { passive: true }
             );
+
+            const handlePointerRelease = () => {
+              isIframePointerDown = false;
+              if (pendingSelection) {
+                scheduleSelectionOpen(openSelectionDrawer);
+              }
+            };
+            contents.document.addEventListener("pointerup", handlePointerRelease, {
+              passive: true,
+            });
+            contents.document.addEventListener("touchend", handlePointerRelease, {
+              passive: true,
+            });
+            contents.document.addEventListener("touchcancel", handlePointerRelease, {
+              passive: true,
+            });
+            contents.document.addEventListener("selectionchange", () => {
+              if (pendingSelection && !isIframePointerDown) {
+                scheduleSelectionOpen(openSelectionDrawer);
+              }
+            });
 
             contents.document.addEventListener(
               "click",
@@ -1472,119 +1545,132 @@ export function EpubReader({ bookId }: { bookId: string }) {
         );
 
         // Text selection -> Offline multi-dict + Live dict (auto-cached) + Google Translate + Auto-save
+        const openSelectionDrawer = async (
+          cfiRange: string,
+          contents: { window: Window; cfiFromRange?: (range: Range) => string }
+        ) => {
+          const text = contents.window.getSelection()?.toString().trim() || "";
+          if (!text) return;
+
+          setSelectedText(text);
+          setSelectedCfi(cfiRange);
+          setNoteInput("");
+          setHandwritingInput(null);
+          setAiExplanation(null);
+          setSelectionNoteMode(resolvedConfigRef.current.defaultNoteMode);
+          setCustomDef("");
+          setOnlineTranslation(null);
+          setAutoSavedId(null);
+          setDictResults([]);
+          setSelectionOpen(true);
+
+          const firstWord = text.split(/\s+/)[0] || text;
+          const wordLang: "ar" | "en" = isArabicText(text) ? "ar" : "en";
+
+          setDictLoading(true);
+          let localMatches = await lookupWordOfflineAll(firstWord);
+          setDictResults(localMatches);
+
+          if (
+            localMatches.length === 0 &&
+            typeof navigator !== "undefined" &&
+            navigator.onLine
+          ) {
+            try {
+              const liveRes = await fetch(
+                `/api/dictionaries/lookup?word=${encodeURIComponent(firstWord)}`
+              );
+              if (liveRes.ok) {
+                const liveData = await liveRes.json();
+                const fetched = (liveData.entries || []) as Array<{
+                  word: string;
+                  definition: string;
+                  sourceLang: string;
+                  targetLang: string;
+                  dictionaryName: string;
+                }>;
+                if (fetched.length > 0) {
+                  for (const entry of fetched) {
+                    await cacheWordInIndexedDB(entry);
+                  }
+                  localMatches = fetched.map((e) => ({
+                    ...e,
+                    key: `${e.dictionaryName}::${e.word}`,
+                    normalizedWord: e.word,
+                  }));
+                  setDictResults(localMatches);
+                }
+              }
+            } catch {
+              // ignore
+            }
+          }
+          setDictLoading(false);
+
+          let resolvedMeaning = localMatches[0]?.definition || "";
+
+          if (typeof navigator !== "undefined" && navigator.onLine) {
+            setTranslating(true);
+            try {
+              const trRes = await fetch("/api/translate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text }),
+              });
+              if (trRes.ok) {
+                const trData = await trRes.json();
+                if (trData.translatedText) {
+                  setOnlineTranslation(trData.translatedText);
+                  if (!resolvedMeaning) resolvedMeaning = trData.translatedText;
+                }
+              }
+            } catch {
+              // ignore
+            } finally {
+              setTranslating(false);
+            }
+          }
+
+          const appSettings = loadAppSettings();
+          const shouldAutoSave =
+            appSettings.autoSaveVocab &&
+            (appSettings.autoSaveLanguages === "all" ||
+              appSettings.autoSaveLanguages === wordLang);
+
+          if (shouldAutoSave && resolvedMeaning) {
+            try {
+              const saveRes = await fetch("/api/vocabulary", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  bookId,
+                  word: firstWord,
+                  contextSentence: text,
+                  translation: resolvedMeaning,
+                  sourceLanguage: wordLang,
+                  targetLanguage: isArabicText(resolvedMeaning) ? "ar" : "en",
+                  source: "auto",
+                }),
+              });
+              if (saveRes.ok) {
+                const savedData = await saveRes.json();
+                if (savedData.item?.id) setAutoSavedId(savedData.item.id);
+              }
+            } catch {
+              // ignore
+            }
+          }
+        };
+
         rendition.on(
           "selected",
-          async (cfiRange: string, contents: { window: Window }) => {
-            const text = contents.window.getSelection()?.toString().trim() || "";
-            if (!text) return;
-
-            setSelectedText(text);
-            setSelectedCfi(cfiRange);
-            setNoteInput("");
-            setHandwritingInput(null);
-            setAiExplanation(null);
-            setSelectionNoteMode(resolvedConfigRef.current.defaultNoteMode);
-            setCustomDef("");
-            setOnlineTranslation(null);
-            setAutoSavedId(null);
-            setDictResults([]);
-            setSelectionOpen(true);
-
-            const firstWord = text.split(/\s+/)[0] || text;
-            const wordLang: "ar" | "en" = isArabicText(text) ? "ar" : "en";
-
-            setDictLoading(true);
-            let localMatches = await lookupWordOfflineAll(firstWord);
-            setDictResults(localMatches);
-
-            if (
-              localMatches.length === 0 &&
-              typeof navigator !== "undefined" &&
-              navigator.onLine
-            ) {
-              try {
-                const liveRes = await fetch(
-                  `/api/dictionaries/lookup?word=${encodeURIComponent(firstWord)}`
-                );
-                if (liveRes.ok) {
-                  const liveData = await liveRes.json();
-                  const fetched = (liveData.entries || []) as Array<{
-                    word: string;
-                    definition: string;
-                    sourceLang: string;
-                    targetLang: string;
-                    dictionaryName: string;
-                  }>;
-                  if (fetched.length > 0) {
-                    for (const entry of fetched) {
-                      await cacheWordInIndexedDB(entry);
-                    }
-                    localMatches = fetched.map((e) => ({
-                      ...e,
-                      key: `${e.dictionaryName}::${e.word}`,
-                      normalizedWord: e.word,
-                    }));
-                    setDictResults(localMatches);
-                  }
-                }
-              } catch {
-                // ignore
-              }
-            }
-            setDictLoading(false);
-
-            let resolvedMeaning = localMatches[0]?.definition || "";
-
-            if (typeof navigator !== "undefined" && navigator.onLine) {
-              setTranslating(true);
-              try {
-                const trRes = await fetch("/api/translate", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ text }),
-                });
-                if (trRes.ok) {
-                  const trData = await trRes.json();
-                  if (trData.translatedText) {
-                    setOnlineTranslation(trData.translatedText);
-                    if (!resolvedMeaning) resolvedMeaning = trData.translatedText;
-                  }
-                }
-              } catch {
-                // ignore
-              } finally {
-                setTranslating(false);
-              }
-            }
-
-            const appSettings = loadAppSettings();
-            const shouldAutoSave =
-              appSettings.autoSaveVocab &&
-              (appSettings.autoSaveLanguages === "all" ||
-                appSettings.autoSaveLanguages === wordLang);
-
-            if (shouldAutoSave && resolvedMeaning) {
-              try {
-                const saveRes = await fetch("/api/vocabulary", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    bookId,
-                    word: firstWord,
-                    contextSentence: text,
-                    translation: resolvedMeaning,
-                    sourceLanguage: wordLang,
-                    targetLanguage: isArabicText(resolvedMeaning) ? "ar" : "en",
-                    source: "auto",
-                  }),
-                });
-                if (saveRes.ok) {
-                  const savedData = await saveRes.json();
-                  if (savedData.item?.id) setAutoSavedId(savedData.item.id);
-                }
-              } catch {
-                // ignore
-              }
+          (
+            cfiRange: string,
+            contents: { window: Window; cfiFromRange?: (range: Range) => string }
+          ) => {
+            pendingSelection = { cfiRange, contents };
+            if (!isIframePointerDown) {
+              scheduleSelectionOpen(openSelectionDrawer);
             }
           }
         );
