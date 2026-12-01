@@ -1620,7 +1620,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
           let resolvedMeaning = localMatches[0]?.definition || "";
 
-          if (typeof navigator !== "undefined" && navigator.onLine) {
+          if (isWordLookup && typeof navigator !== "undefined" && navigator.onLine) {
             setTranslating(true);
             try {
               const trRes = await fetch("/api/translate", {
@@ -1978,6 +1978,32 @@ export function EpubReader({ bookId }: { bookId: string }) {
       await enqueueSync("createVocab", payload);
       toast.info("Saved offline — will sync when back online");
       handleSelectionDrawerChange(false);
+    }
+  }
+
+  async function handleTranslateSelection() {
+    if (!selectedText.trim()) return;
+    setTranslating(true);
+    try {
+      const trRes = await fetch("/api/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: selectedText }),
+      });
+      if (trRes.ok) {
+        const trData = await trRes.json();
+        if (trData.translatedText) {
+          setOnlineTranslation(trData.translatedText);
+        } else {
+          toast.error("No translation returned");
+        }
+      } else {
+        toast.error("Translation failed");
+      }
+    } catch {
+      toast.error("Could not reach translation service");
+    } finally {
+      setTranslating(false);
     }
   }
 
@@ -3363,12 +3389,27 @@ export function EpubReader({ bookId }: { bookId: string }) {
             <div className="space-y-3">
               {/* Online Google Translate Card */}
               <div className="rounded-xl border bg-muted/40 p-3">
-                <div className="mb-1 flex items-center justify-between text-xs font-medium text-muted-foreground">
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
                   <span className="flex items-center gap-1.5">
                     <Languages className="h-3.5 w-3.5" />
                     {t("onlineTranslation")}
                   </span>
-                  {translating && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {translating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    !onlineTranslation && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-7 px-2.5 text-xs"
+                        onClick={handleTranslateSelection}
+                      >
+                        <Languages className="h-3 w-3" />
+                        Translate
+                      </Button>
+                    )
+                  )}
                 </div>
                 {onlineTranslation ? (
                   <p className="text-sm font-medium" dir="auto">
@@ -3378,7 +3419,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   <p className="text-xs text-muted-foreground">
                     {translating
                       ? "Translating..."
-                      : "Connect to the internet for live translation."}
+                      : "Click Translate to translate this passage."}
                   </p>
                 )}
               </div>
