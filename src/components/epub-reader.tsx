@@ -737,8 +737,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
       try {
         rendition.annotations.highlight(
           ann.cfiRange,
-          {},
-          undefined,
+          { id: ann.id },
+          () => {
+            const latest =
+              annotationsRef.current.find((a) => a.id === ann.id) || ann;
+            setEditingAnnotation(latest);
+          },
           undefined,
           { fill, "fill-opacity": "0.45" }
         );
@@ -747,6 +751,17 @@ export function EpubReader({ bookId }: { bookId: string }) {
       }
     }
   }, []);
+
+  // Re-align SVG highlight rects after zooming back into fullscreen (scale(0.86) -> scale(1))
+  useEffect(() => {
+    if (showHud) return;
+    const timer = setTimeout(() => {
+      if (renditionRef.current) {
+        reapplyHighlights(renditionRef.current);
+      }
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [showHud, reapplyHighlights]);
 
   // Apply styles to all active EPUB iframes whenever prefs change
   useEffect(() => {
@@ -1337,8 +1352,14 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 if (sel && sel.length > 0) return;
 
                 const iframe = viewerRef.current?.querySelector("iframe");
-                const iframeLeft = iframe ? iframe.getBoundingClientRect().left : 0;
-                const viewportX = iframeLeft + e.clientX;
+                const iframeRect = iframe?.getBoundingClientRect();
+                const scale =
+                  iframe && iframeRect && iframe.offsetWidth > 0
+                    ? iframeRect.width / iframe.offsetWidth
+                    : 1;
+                const viewportX = iframeRect
+                  ? iframeRect.left + e.clientX * scale
+                  : e.clientX;
                 const ratio = viewportX / Math.max(1, window.innerWidth);
 
                 if (ratio <= 1 / 6) {
@@ -2090,14 +2111,19 @@ export function EpubReader({ bookId }: { bookId: string }) {
       });
       if (!res.ok) throw new Error();
       const data = await res.json();
-      const nextList = [data.annotation, ...annotationsRef.current];
+      const savedAnn: AnnotationRecord = data.annotation;
+      const nextList = [savedAnn, ...annotationsRef.current];
       setAnnotations(nextList);
       cacheBookAnnotations(bookId, nextList);
 
       renditionRef.current?.annotations.highlight(
         selectedCfi,
-        {},
-        undefined,
+        { id: savedAnn.id },
+        () => {
+          const latest =
+            annotationsRef.current.find((a) => a.id === savedAnn.id) || savedAnn;
+          setEditingAnnotation(latest);
+        },
         undefined,
         { fill, "fill-opacity": "0.45" }
       );
@@ -2120,8 +2146,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
       await enqueueSync("createAnnotation", payload);
       renditionRef.current?.annotations.highlight(
         selectedCfi,
-        {},
-        undefined,
+        { id: localAnn.id },
+        () => {
+          const latest =
+            annotationsRef.current.find((a) => a.id === localAnn.id) || localAnn;
+          setEditingAnnotation(latest);
+        },
         undefined,
         { fill, "fill-opacity": "0.45" }
       );
@@ -2136,6 +2166,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
       noteContent: string | null;
       handwrittenData: string | null;
       noteMode: "text" | "handwritten";
+      colorCode: string;
     }
   ) {
     const nextList = annotationsRef.current.map((a) =>
@@ -2145,10 +2176,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
             noteContent: data.noteContent,
             handwrittenData: data.handwrittenData,
             noteMode: data.noteMode,
+            colorCode: data.colorCode,
           }
         : a
     );
     setAnnotations(nextList);
+    annotationsRef.current = nextList;
+    if (renditionRef.current) {
+      reapplyHighlights(renditionRef.current);
+    }
     await cacheBookAnnotations(bookId, nextList);
     try {
       const res = await fetch(`/api/annotations/${ann.id}`, {
@@ -2157,7 +2193,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
         body: JSON.stringify(data),
       });
       if (!res.ok) throw new Error();
-      toast.success("Note updated");
+      toast.success("Highlight updated");
     } catch {
       if (!ann.id.startsWith("offline-")) {
         await enqueueSync("updateAnnotation", { id: ann.id, data });
@@ -2336,6 +2372,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
               spine={flipState.spine}
               curlProgress={curlProgress}
               themeColors={colors}
+            />
+          )}
+
+          {/* Kindle Zoom-Out Tap-to-Resume Fullscreen Overlay */}
+          {showHud && (
+            <button
+              type="button"
+              aria-label="Return to fullscreen reading"
+              onClick={() => setShowHud(false)}
+              className="absolute inset-0 z-10 cursor-pointer bg-transparent"
             />
           )}
         </div>
@@ -3827,12 +3873,25 @@ export function EpubReader({ bookId }: { bookId: string }) {
         highlightedText={editingAnnotation?.highlightedText || ""}
         initialText={editingAnnotation?.noteContent || null}
         initialHandwriting={editingAnnotation?.handwrittenData || null}
+        initialColorCode={editingAnnotation?.colorCode || "yellow"}
+        colors={resolvedConfig.colors}
         defaultMode={resolvedConfig.defaultNoteMode}
         aiConfig={globalSettings.aiConfig}
         isDark={colors.isDark}
         onSave={async (data) => {
           if (!editingAnnotation) return;
           await handleUpdateAnnotationNote(editingAnnotation, data);
+        }}
+        onDelete={async () => {
+          if (!editingAnnotation) return;
+          await handleDeleteAnnotation(editingAnnotation);
+        }}
+        onExportQuote={(hex) => {
+          if (!editingAnnotation) return;
+          setQuoteExportTarget({
+            text: editingAnnotation.highlightedText,
+            hex,
+          });
         }}
       />
 
