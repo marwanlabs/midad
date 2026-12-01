@@ -15,6 +15,14 @@ import {
   ColorLegendTrigger,
 } from "@/components/reader/color-legend-drawer";
 import {
+  LocationTimelineStrip,
+  LocationTimelineTrack,
+  loadTimelineHistory,
+  saveTimelineHistory,
+  type DeviceTimelineMarker,
+  type TimelineEntry,
+} from "@/components/reader/location-timeline";
+import {
   DEFAULT_USER_READER_SETTINGS,
   EMPTY_BOOK_READER_SETTINGS,
   cacheBookSettings,
@@ -433,10 +441,9 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const pageTurnSecHistoryRef = useRef<number[]>([]);
   const [secPerPage, setSecPerPage] = useState(50);
   const [currentLabel, setCurrentLabel] = useState("");
-  const [jumpBackLocation, setJumpBackLocation] = useState<{
-    cfi: string;
-    pct: number;
-  } | null>(null);
+  const currentLabelRef = useRef("");
+  const [timelineHistory, setTimelineHistory] = useState<TimelineEntry[]>([]);
+  const [otherDevices, setOtherDevices] = useState<DeviceTimelineMarker[]>([]);
   const [remoteSyncPrompt, setRemoteSyncPrompt] = useState<{
     remoteCfi: string;
     remotePct: number;
@@ -473,8 +480,51 @@ export function EpubReader({ bookId }: { bookId: string }) {
   useEffect(() => {
     setGlobalSettings(loadCachedGlobalSettings());
     setBookSettings(loadCachedBookSettings(bookId));
+    setTimelineHistory(loadTimelineHistory(bookId));
     fetchAndCacheGlobalSettings().then(setGlobalSettings).catch(() => {});
   }, [bookId]);
+
+  const pushTimelinePoint = useCallback(
+    (cfi: string, pct: number, chapterLabel?: string) => {
+      if (!cfi) return;
+      setTimelineHistory((prev) => {
+        if (prev[0] && Math.abs(prev[0].pct - pct) <= 1) return prev;
+        const filtered = prev.filter((item) => Math.abs(item.pct - pct) > 1);
+        const next: TimelineEntry[] = [
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            cfi,
+            pct,
+            chapterLabel: chapterLabel || undefined,
+            timestamp: Date.now(),
+          },
+          ...filtered,
+        ].slice(0, 12);
+        saveTimelineHistory(bookId, next);
+        return next;
+      });
+    },
+    [bookId]
+  );
+
+  const handleTimelineJump = useCallback(
+    (targetCfi: string, targetPct: number, label?: string) => {
+      if (currentCfiRef.current && currentCfiRef.current !== targetCfi) {
+        pushTimelinePoint(
+          currentCfiRef.current,
+          progressPctRef.current,
+          currentLabelRef.current
+        );
+      }
+      renditionRef.current?.display(targetCfi);
+      setProgressPct(targetPct);
+      progressPctRef.current = targetPct;
+      if (label) {
+        toast.success(`Jumped to ${label} (${targetPct}%)`);
+      }
+    },
+    [pushTimelinePoint]
+  );
 
   const handleUpdateGlobalSettings = useCallback((next: UserReaderSettings) => {
     setGlobalSettings(next);
@@ -1142,9 +1192,11 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
         // Cross-Device Whispersync check: compare this device's saved position vs other named devices
         const currentDevice = getOrCreateDeviceIdentity();
-        const otherDeviceProgress = (bookMeta.deviceProgresses || []).find(
+        const remoteDevices = (bookMeta.deviceProgresses || []).filter(
           (dp) => dp.deviceId !== currentDevice.deviceId && dp.currentCfi
         );
+        setOtherDevices(remoteDevices);
+        const otherDeviceProgress = remoteDevices[0];
         const remoteProgress = bookMeta.progress;
 
         if (!initialCfiParam && localDeviceProgress) {
@@ -1282,16 +1334,17 @@ export function EpubReader({ bookId }: { bookId: string }) {
               chapterTotal: dispTotal > 0 ? dispTotal : prev.chapterTotal,
             }));
 
-            // Kindle Jump-Back detection: if user jumped >= 5% non-sequentially, offer Back to previous location
+            // Kindle Location Timeline: if user jumped >= 3% non-sequentially, record origin on timeline
             if (
               currentCfiRef.current &&
               currentCfiRef.current !== cfi &&
-              Math.abs(nextPct - progressPctRef.current) >= 5
+              Math.abs(nextPct - progressPctRef.current) >= 3
             ) {
-              setJumpBackLocation({
-                cfi: currentCfiRef.current,
-                pct: progressPctRef.current,
-              });
+              pushTimelinePoint(
+                currentCfiRef.current,
+                progressPctRef.current,
+                currentLabelRef.current
+              );
             }
 
             setProgressPct(nextPct);
@@ -1299,7 +1352,11 @@ export function EpubReader({ bookId }: { bookId: string }) {
               const match = (nav.toc || []).find((item) =>
                 location.start.href?.includes(item.href.split("#")[0])
               );
-              if (match) setCurrentLabel(match.label.trim());
+              if (match) {
+                const lbl = match.label.trim();
+                setCurrentLabel(lbl);
+                currentLabelRef.current = lbl;
+              }
             }
             syncProgress(cfi, nextPct);
           }
@@ -1967,35 +2024,21 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </div>
       )}
 
-      {/* Floating Kindle Jump-Back Pill */}
-      {jumpBackLocation && (
-        <div className="fixed bottom-16 left-1/2 z-30 -translate-x-1/2">
-          <div
-            className="flex items-center gap-1 rounded-full border px-2 py-1 text-xs shadow-lg backdrop-blur-md"
-            style={{ backgroundColor: colors.surface, borderColor: colors.border }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                const target = jumpBackLocation;
-                setJumpBackLocation(null);
-                renditionRef.current?.display(target.cfi);
-              }}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 font-medium text-primary hover:bg-accent"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              Back to {jumpBackLocation.pct}%
-            </button>
-            <button
-              type="button"
-              onClick={() => setJumpBackLocation(null)}
-              aria-label="Dismiss"
-              className="cursor-pointer rounded-full p-1 opacity-60 hover:opacity-100"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+      {/* Floating Kindle Location & Multi-Device Timeline */}
+      {showHud && (
+        <LocationTimelineStrip
+          entries={timelineHistory}
+          devices={otherDevices}
+          currentPct={progressPct}
+          surfaceColor={colors.surface}
+          borderColor={colors.border}
+          onJump={handleTimelineJump}
+          onClearHistory={() => {
+            setTimelineHistory([]);
+            saveTimelineHistory(bookId, []);
+            toast.success("Timeline history cleared");
+          }}
+        />
       )}
 
       {/* Bottom HUD with Interactive Progress Scrubber */}
@@ -2015,24 +2058,31 @@ export function EpubReader({ bookId }: { bookId: string }) {
             {currentLabel || meta?.author || "Reading"}
           </button>
 
-          <Slider
-            min={0}
-            max={100}
-            step={1}
-            value={[progressPct]}
-            onValueChange={([pct]) => {
-              setProgressPct(pct);
-            }}
-            onValueCommit={([pct]) => {
-              const book = bookRef.current;
-              const rendition = renditionRef.current;
-              if (book && rendition && book.locations.length() > 0) {
-                const cfi = book.locations.cfiFromPercentage(pct / 100);
-                if (cfi) rendition.display(cfi);
-              }
-            }}
-            className="flex-1"
-          />
+          <div className="relative flex flex-1 items-center">
+            <Slider
+              min={0}
+              max={100}
+              step={1}
+              value={[progressPct]}
+              onValueChange={([pct]) => {
+                setProgressPct(pct);
+              }}
+              onValueCommit={([pct]) => {
+                const book = bookRef.current;
+                const rendition = renditionRef.current;
+                if (book && rendition && book.locations.length() > 0) {
+                  const cfi = book.locations.cfiFromPercentage(pct / 100);
+                  if (cfi) rendition.display(cfi);
+                }
+              }}
+              className="flex-1"
+            />
+            <LocationTimelineTrack
+              entries={timelineHistory}
+              devices={otherDevices}
+              onJump={handleTimelineJump}
+            />
+          </div>
 
           <div className="flex shrink-0 items-center gap-2">
             <button
