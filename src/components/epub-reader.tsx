@@ -435,7 +435,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const flipSpineRef = useRef<"left" | "right">("left");
   const curlProgress = useMotionValue(0);
   const flipAnimatingRef = useRef(false);
-  const [showHud, setShowHud] = useState(true);
+  const [showHud, setShowHud] = useState(false);
   const [toc, setToc] = useState<NavItem[]>([]);
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
   const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
@@ -1192,28 +1192,66 @@ export function EpubReader({ bookId }: { bookId: string }) {
               { passive: true }
             );
 
+            // 3-Zone Kindle Tap/Click Navigation inside iframe:
+            // Outer 1/6 left & right turn pages (RTL-aware), Center 1/3 toggles Zoom-Out HUD
+            let pointerDownPos: { x: number; y: number } | null = null;
+            contents.document.addEventListener(
+              "pointerdown",
+              (e: PointerEvent) => {
+                pointerDownPos = { x: e.screenX, y: e.screenY };
+              },
+              { passive: true }
+            );
+
             contents.document.addEventListener(
               "click",
               async (e: MouseEvent) => {
                 const target = e.target as HTMLElement | null;
                 const anchor = target?.closest("a") as HTMLAnchorElement | null;
-                if (!anchor || !isFootnoteLink(anchor)) return;
+                if (anchor) {
+                  if (!isFootnoteLink(anchor)) return;
 
-                e.preventDefault();
-                e.stopPropagation();
+                  e.preventDefault();
+                  e.stopPropagation();
 
-                const resolved = await resolveFootnoteFromBook(
-                  book,
-                  contents.document,
-                  contents.section?.href || "",
-                  anchor
-                );
-                if (resolved) {
-                  setActiveFootnote(resolved);
-                } else {
-                  // Fallback: navigate to the link normally if we couldn't extract text
-                  const href = anchor.getAttribute("href");
-                  if (href) rendition.display(href);
+                  const resolved = await resolveFootnoteFromBook(
+                    book,
+                    contents.document,
+                    contents.section?.href || "",
+                    anchor
+                  );
+                  if (resolved) {
+                    setActiveFootnote(resolved);
+                  } else {
+                    // Fallback: navigate to the link normally if we couldn't extract text
+                    const href = anchor.getAttribute("href");
+                    if (href) rendition.display(href);
+                  }
+                  return;
+                }
+
+                // Ignore if user dragged/swiped or selected text
+                if (pointerDownPos) {
+                  const moved = Math.hypot(
+                    e.screenX - pointerDownPos.x,
+                    e.screenY - pointerDownPos.y
+                  );
+                  if (moved > 8) return;
+                }
+                const sel = contents.document.defaultView?.getSelection()?.toString().trim();
+                if (sel && sel.length > 0) return;
+
+                const iframe = viewerRef.current?.querySelector("iframe");
+                const iframeLeft = iframe ? iframe.getBoundingClientRect().left : 0;
+                const viewportX = iframeLeft + e.clientX;
+                const ratio = viewportX / Math.max(1, window.innerWidth);
+
+                if (ratio <= 1 / 6) {
+                  turnPage(isRtlBookRef.current ? "next" : "prev");
+                } else if (ratio >= 5 / 6) {
+                  turnPage(isRtlBookRef.current ? "prev" : "next");
+                } else if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+                  setShowHud((s) => !s);
                 }
               },
               true
@@ -2042,10 +2080,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
         borderColor={colors.border}
       />
 
-      {/* Main EPUB.js Canvas with Zero-Flash Fade-In & Swipe Page-Turn Animation */}
+      {/* Main EPUB.js Canvas with Kindle Fullscreen ↔ Zoom-Out HUD Transition */}
       <div
-        className="relative flex-1 pt-14 pb-12"
-        style={{ backgroundColor: colors.bg }}
+        className="relative flex-1 overflow-hidden transition-colors duration-300"
+        style={{ backgroundColor: showHud ? colors.surface : colors.bg }}
+        onClick={(e) => {
+          if (showHud && e.target === e.currentTarget) {
+            setShowHud(false);
+          }
+        }}
       >
         {!viewerReady && (
           <div
@@ -2056,8 +2099,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
           </div>
         )}
         <div
-          className="relative h-full w-full overflow-hidden"
-          style={{ perspective: "1600px" }}
+          className={`relative h-full w-full overflow-hidden transition-all duration-300 ease-out ${
+            showHud
+              ? "scale-[0.86] rounded-2xl border shadow-2xl"
+              : "scale-100 rounded-none border-transparent shadow-none"
+          }`}
+          style={{
+            perspective: "1600px",
+            backgroundColor: colors.bg,
+            borderColor: showHud ? colors.border : "transparent",
+          }}
         >
           <div
             ref={viewerRef}
@@ -2083,22 +2134,44 @@ export function EpubReader({ bookId }: { bookId: string }) {
           )}
         </div>
 
-        {/* Edge Tap Zones respecting RTL vs LTR */}
+        {/* Desktop Hover Edge Zones (Outer 1/6 Left & Right = first half of first/last thirds) */}
         <button
           type="button"
           aria-label={isRtlBook ? "Next page" : "Previous page"}
           onClick={() => turnPage(isRtlBook ? "next" : "prev")}
-          className="fixed left-0 top-16 bottom-14 z-10 flex w-10 items-center justify-center opacity-0 transition-opacity hover:opacity-60"
+          className={`group fixed left-0 z-10 hidden w-[16.67%] cursor-pointer items-center justify-start ps-3 opacity-0 transition-opacity duration-200 hover:opacity-100 md:flex ${
+            showHud ? "top-14 bottom-14" : "inset-y-0"
+          }`}
         >
-          <ChevronLeft className="h-6 w-6" />
+          <span
+            className="flex h-11 w-11 items-center justify-center rounded-full border shadow-md backdrop-blur-md transition-transform group-hover:scale-105 group-active:scale-95"
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              color: colors.fg,
+            }}
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </span>
         </button>
         <button
           type="button"
           aria-label={isRtlBook ? "Previous page" : "Next page"}
           onClick={() => turnPage(isRtlBook ? "prev" : "next")}
-          className="fixed right-0 top-16 bottom-14 z-10 flex w-10 items-center justify-center opacity-0 transition-opacity hover:opacity-60"
+          className={`group fixed right-0 z-10 hidden w-[16.67%] cursor-pointer items-center justify-end pe-3 opacity-0 transition-opacity duration-200 hover:opacity-100 md:flex ${
+            showHud ? "top-14 bottom-14" : "inset-y-0"
+          }`}
         >
-          <ChevronRight className="h-6 w-6" />
+          <span
+            className="flex h-11 w-11 items-center justify-center rounded-full border shadow-md backdrop-blur-md transition-transform group-hover:scale-105 group-active:scale-95"
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              color: colors.fg,
+            }}
+          >
+            <ChevronRight className="h-5 w-5" />
+          </span>
         </button>
       </div>
 
