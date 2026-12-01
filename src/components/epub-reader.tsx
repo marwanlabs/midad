@@ -1063,7 +1063,6 @@ export function EpubReader({ bookId }: { bookId: string }) {
               prefsRef.current,
               isRtlBookRef.current
             );
-            reapplyHighlights(rendition);
 
             contents.document.addEventListener("keydown", (e: KeyboardEvent) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -1449,6 +1448,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
         if (mounted) setToc(nav.toc || []);
 
         reapplyHighlights(rendition);
+
+        rendition.on("rendered", () => {
+          setTimeout(() => {
+            if (mounted) reapplyHighlights(rendition);
+          }, 0);
+        });
 
         rendition.on("resized", () => {
           reapplyHighlights(rendition);
