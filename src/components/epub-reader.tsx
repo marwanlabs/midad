@@ -1324,7 +1324,28 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 const sel = contents.document.defaultView?.getSelection()?.toString().trim();
                 if (sel && sel.length > 0) return;
 
-                // Tapping an existing inline <mark> highlight opens the Highlight & Note editor
+                const iframe = viewerRef.current?.querySelector("iframe");
+                const iframeRect = iframe?.getBoundingClientRect();
+                const scale =
+                  iframe && iframeRect && iframe.offsetWidth > 0
+                    ? iframeRect.width / iframe.offsetWidth
+                    : 1;
+                const viewportX = iframeRect
+                  ? iframeRect.left + e.clientX * scale
+                  : e.clientX;
+                const ratio = viewportX / Math.max(1, window.innerWidth);
+
+                // Outer 1/6 edges ALWAYS turn pages, even if a highlight extends into the edge
+                if (ratio <= 1 / 6) {
+                  turnPage(isRtlBookRef.current ? "next" : "prev");
+                  return;
+                }
+                if (ratio >= 5 / 6) {
+                  turnPage(isRtlBookRef.current ? "prev" : "next");
+                  return;
+                }
+
+                // Tapping a highlighted word inside the middle zone opens the Highlight & Note drawer
                 const markEl = target?.closest(
                   "mark[data-midad-ann-id]"
                 ) as HTMLElement | null;
@@ -1339,22 +1360,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   }
                 }
 
-                const iframe = viewerRef.current?.querySelector("iframe");
-                const iframeRect = iframe?.getBoundingClientRect();
-                const scale =
-                  iframe && iframeRect && iframe.offsetWidth > 0
-                    ? iframeRect.width / iframe.offsetWidth
-                    : 1;
-                const viewportX = iframeRect
-                  ? iframeRect.left + e.clientX * scale
-                  : e.clientX;
-                const ratio = viewportX / Math.max(1, window.innerWidth);
-
-                if (ratio <= 1 / 6) {
-                  turnPage(isRtlBookRef.current ? "next" : "prev");
-                } else if (ratio >= 5 / 6) {
-                  turnPage(isRtlBookRef.current ? "prev" : "next");
-                } else if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+                if (ratio >= 1 / 3 && ratio <= 2 / 3) {
                   setShowHud((s) => !s);
                 }
               },
