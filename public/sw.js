@@ -1,5 +1,13 @@
-const CACHE_NAME = "midad-pwa-v3";
-const SHELL_ASSETS = ["/", "/vocabulary", "/settings", "/manifest.json", "/icon.svg"];
+const CACHE_NAME = "midad-pwa-v4";
+const SHELL_ASSETS = [
+  "/",
+  "/vocabulary",
+  "/settings",
+  "/manifest.json",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

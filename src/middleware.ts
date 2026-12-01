@@ -7,6 +7,8 @@ const isPublicRoute = createRouteMatcher([
   "/manifest.json",
   "/sw.js",
   "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
 ]);
 
 export default clerkMiddleware(async (auth, request) => {
