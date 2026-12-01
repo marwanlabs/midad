@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { DictionaryManagerDialog } from "@/components/dictionary-manager-dialog";
 import { AiSettingsSection } from "@/components/settings/ai-settings-section";
+import { PwaDiagnosticsSection } from "@/components/settings/pwa-diagnostics-section";
 import { APP_THEMES, useAppTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -678,6 +679,9 @@ export default function SettingsPage() {
             }
           />
         </section>
+
+        {/* PWA & Install Status */}
+        <PwaDiagnosticsSection />
       </main>
     </div>
   );

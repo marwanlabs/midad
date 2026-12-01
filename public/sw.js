@@ -1,8 +1,6 @@
-const CACHE_NAME = "midad-pwa-v4";
+const CACHE_NAME = "midad-pwa-v5";
 const SHELL_ASSETS = [
-  "/",
-  "/vocabulary",
-  "/settings",
+  "/manifest.webmanifest",
   "/manifest.json",
   "/icon-192.png",
   "/icon-512.png",
@@ -11,7 +9,9 @@ const SHELL_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(SHELL_ASSETS.map((asset) => cache.add(asset)))
+    )
   );
   self.skipWaiting();
 });
@@ -30,6 +30,16 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
+
+  // Never serve stale cache for the manifest or service worker script
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname === "/sw.js" ||
+      url.pathname === "/manifest.webmanifest" ||
+      url.pathname === "/manifest.json")
+  ) {
+    return;
+  }
 
   // 1. Cache-first for Google Fonts stylesheets & font files so custom fonts work offline
   if (
@@ -64,13 +74,15 @@ self.addEventListener("fetch", (event) => {
       caches.match(request).then(
         (cached) =>
           cached ||
-          fetch(request).then((response) => {
-            if (response.ok) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-            }
-            return response;
-          })
+          fetch(request)
+            .then((response) => {
+              if (response.ok) {
+                const clone = response.clone();
+                caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+              }
+              return response;
+            })
+            .catch(() => new Response("Offline", { status: 503 }))
       )
     );
     return;
@@ -87,7 +99,18 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => caches.match(request))
+        .catch(() =>
+          caches
+            .match(request)
+            .then(
+              (cached) =>
+                cached ||
+                new Response(JSON.stringify({ error: "Offline" }), {
+                  status: 503,
+                  headers: { "Content-Type": "application/json" },
+                })
+            )
+        )
     );
     return;
   }
@@ -97,14 +120,24 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (response.ok && !response.redirected) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
           return response;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match("/"))
+          caches
+            .match(request)
+            .then((cached) => cached || caches.match("/"))
+            .then(
+              (fallback) =>
+                fallback ||
+                new Response("Offline — please reconnect to load this page.", {
+                  status: 503,
+                  headers: { "Content-Type": "text/plain; charset=utf-8" },
+                })
+            )
         )
     );
   }

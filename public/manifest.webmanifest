@@ -1,0 +1,53 @@
+{
+  "id": "/",
+  "name": "Midad — Personal EPUB Reader & Vocabulary Builder",
+  "short_name": "Midad",
+  "description": "Self-hosted, offline-first EPUB Reader with Arabic/English RTL support, offline dictionaries, and vocabulary builder.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#070910",
+  "theme_color": "#0d111d",
+  "orientation": "any",
+  "categories": ["books", "education"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Library",
+      "url": "/"
+    },
+    {
+      "name": "Vocabulary",
+      "url": "/vocabulary"
+    },
+    {
+      "name": "Settings",
+      "url": "/settings"
+    }
+  ]
+}
