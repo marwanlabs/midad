@@ -6,6 +6,7 @@ import {
   Bookmark,
   ExternalLink,
   Highlighter,
+  Image as ImageIcon,
   Loader2,
   Search,
   Trash2,
@@ -15,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HandwritingPreview } from "@/components/reader/handwriting-canvas";
+import { QuoteExportDialog } from "@/components/reader/quote-export-dialog";
 import {
   DEFAULT_HIGHLIGHT_COLORS,
   fetchAndCacheGlobalSettings,
@@ -60,6 +62,12 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
   const [bookFilter, setBookFilter] = useState<string>("all");
   const [colorFilter, setColorFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "book" | "extra">("newest");
+  const [quoteExportTarget, setQuoteExportTarget] = useState<{
+    text: string;
+    bookTitle: string;
+    bookAuthor: string | null;
+    hex: string;
+  } | null>(null);
 
   useEffect(() => {
     setColors(loadCachedGlobalSettings().highlightColors);
@@ -317,6 +325,22 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
                       <span className="truncate">{colorInfo.meaning}</span>
                     </span>
                     <div className="flex items-center gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground hover:text-primary"
+                        title="Export quote as PNG"
+                        onClick={() =>
+                          setQuoteExportTarget({
+                            text: ann.highlightedText,
+                            bookTitle: ann.book.title,
+                            bookAuthor: ann.book.author ?? null,
+                            hex: colorInfo.hex,
+                          })
+                        }
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                      </Button>
                       <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs">
                         <Link
                           href={`/read/${ann.bookId}?cfi=${encodeURIComponent(ann.cfiRange)}`}
@@ -389,6 +413,18 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
           ))}
         </div>
       )}
+
+      <QuoteExportDialog
+        open={Boolean(quoteExportTarget)}
+        onOpenChange={(open) => {
+          if (!open) setQuoteExportTarget(null);
+        }}
+        quote={quoteExportTarget?.text || ""}
+        bookTitle={quoteExportTarget?.bookTitle || "Book"}
+        bookAuthor={quoteExportTarget?.bookAuthor ?? null}
+        googleFont="Amiri"
+        highlightHex={quoteExportTarget?.hex}
+      />
     </div>
   );
 }
