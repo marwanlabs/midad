@@ -1,7 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, Check, Mic, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  Bot,
+  Check,
+  CheckCircle2,
+  Loader2,
+  Mic,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +35,31 @@ interface AiSettingsSectionProps {
   onChange: (next: AiConfig) => void;
 }
 
+interface TestResult {
+  ok: boolean;
+  message: string;
+}
+
+function TestStatusPill({ result }: { result: TestResult | null }) {
+  if (!result) return null;
+  return (
+    <div
+      className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
+        result.ok
+          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          : "border-destructive/35 bg-destructive/10 text-destructive"
+      }`}
+    >
+      {result.ok ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+      ) : (
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+      )}
+      <span className="break-words">{result.message}</span>
+    </div>
+  );
+}
+
 function LlmConfigFields({
   label,
   config,
@@ -33,9 +69,52 @@ function LlmConfigFields({
   config: LlmConfig;
   onChange: (next: LlmConfig) => void;
 }) {
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
+
+  async function handleTest() {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "llm",
+          provider: config.provider,
+          baseUrl: config.baseUrl,
+          apiKey: config.apiKey,
+          model: config.model,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setTestResult({
+        ok: Boolean(data.ok),
+        message: data.ok ? data.message || "Connected!" : data.error || "Test failed",
+      });
+    } catch {
+      setTestResult({ ok: false, message: "Network error while testing" });
+    } finally {
+      setTesting(false);
+    }
+  }
+
   return (
     <div className="space-y-2.5 rounded-xl border bg-background/60 p-3.5">
-      <p className="text-xs font-semibold">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold">{label}</p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-2.5 text-xs"
+          onClick={handleTest}
+          disabled={testing}
+        >
+          {testing ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+          {testing ? "Testing..." : "Test"}
+        </Button>
+      </div>
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
           <label className="text-[11px] text-muted-foreground">Provider</label>
@@ -96,6 +175,7 @@ function LlmConfigFields({
           />
         </div>
       </div>
+      <TestStatusPill result={testResult} />
     </div>
   );
 }
@@ -281,6 +361,36 @@ export function AiSettingsSection({
   aiConfig,
   onChange,
 }: AiSettingsSectionProps) {
+  const [testingDict, setTestingDict] = useState(false);
+  const [dictTestResult, setDictTestResult] = useState<TestResult | null>(null);
+
+  async function handleTestDictation() {
+    setTestingDict(true);
+    setDictTestResult(null);
+    try {
+      const res = await fetch("/api/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "dictation",
+          provider: aiConfig.dictation.provider,
+          baseUrl: aiConfig.dictation.baseUrl,
+          apiKey: aiConfig.dictation.apiKey,
+          model: aiConfig.dictation.model,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setDictTestResult({
+        ok: Boolean(data.ok),
+        message: data.ok ? data.message || "Connected!" : data.error || "Test failed",
+      });
+    } catch {
+      setDictTestResult({ ok: false, message: "Network error while testing" });
+    } finally {
+      setTestingDict(false);
+    }
+  }
+
   return (
     <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs">
       <div>
@@ -295,9 +405,22 @@ export function AiSettingsSection({
 
       {/* Voice Dictation Provider */}
       <div className="space-y-2.5 rounded-xl border bg-background/60 p-3.5">
-        <div className="flex items-center gap-1.5 text-xs font-semibold">
-          <Mic className="h-3.5 w-3.5 text-primary" />
-          <span>Voice Dictation Provider</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold">
+            <Mic className="h-3.5 w-3.5 text-primary" />
+            <span>Voice Dictation Provider</span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            onClick={handleTestDictation}
+            disabled={testingDict}
+          >
+            {testingDict ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+            {testingDict ? "Testing..." : "Test"}
+          </Button>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           <div className="space-y-1">
@@ -372,6 +495,7 @@ export function AiSettingsSection({
             />
           </div>
         </div>
+        <TestStatusPill result={dictTestResult} />
       </div>
 
       {/* LLM Provider(s) for Improve Writing & Explain */}
