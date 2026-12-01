@@ -1564,48 +1564,59 @@ export function EpubReader({ bookId }: { bookId: string }) {
           setDictResults([]);
           setSelectionOpen(true);
 
-          const firstWord = text.split(/\s+/)[0] || text;
+          const words = text.trim().split(/\s+/).filter(Boolean);
+          const isWordLookup = words.length <= 2;
+          const lookupTerm = words.join(" ");
+          const firstWord = words[0] || text;
           const wordLang: "ar" | "en" = isArabicText(text) ? "ar" : "en";
 
-          setDictLoading(true);
-          let localMatches = await lookupWordOfflineAll(firstWord);
-          setDictResults(localMatches);
-
-          if (
-            localMatches.length === 0 &&
-            typeof navigator !== "undefined" &&
-            navigator.onLine
-          ) {
-            try {
-              const liveRes = await fetch(
-                `/api/dictionaries/lookup?word=${encodeURIComponent(firstWord)}`
-              );
-              if (liveRes.ok) {
-                const liveData = await liveRes.json();
-                const fetched = (liveData.entries || []) as Array<{
-                  word: string;
-                  definition: string;
-                  sourceLang: string;
-                  targetLang: string;
-                  dictionaryName: string;
-                }>;
-                if (fetched.length > 0) {
-                  for (const entry of fetched) {
-                    await cacheWordInIndexedDB(entry);
-                  }
-                  localMatches = fetched.map((e) => ({
-                    ...e,
-                    key: `${e.dictionaryName}::${e.word}`,
-                    normalizedWord: e.word,
-                  }));
-                  setDictResults(localMatches);
-                }
-              }
-            } catch {
-              // ignore
+          let localMatches: CachedDictEntry[] = [];
+          if (isWordLookup) {
+            setDictLoading(true);
+            localMatches = await lookupWordOfflineAll(lookupTerm);
+            if (localMatches.length === 0 && words.length === 2) {
+              localMatches = await lookupWordOfflineAll(firstWord);
             }
+            setDictResults(localMatches);
+
+            if (
+              localMatches.length === 0 &&
+              typeof navigator !== "undefined" &&
+              navigator.onLine
+            ) {
+              try {
+                const liveRes = await fetch(
+                  `/api/dictionaries/lookup?word=${encodeURIComponent(lookupTerm)}`
+                );
+                if (liveRes.ok) {
+                  const liveData = await liveRes.json();
+                  const fetched = (liveData.entries || []) as Array<{
+                    word: string;
+                    definition: string;
+                    sourceLang: string;
+                    targetLang: string;
+                    dictionaryName: string;
+                  }>;
+                  if (fetched.length > 0) {
+                    for (const entry of fetched) {
+                      await cacheWordInIndexedDB(entry);
+                    }
+                    localMatches = fetched.map((e) => ({
+                      ...e,
+                      key: `${e.dictionaryName}::${e.word}`,
+                      normalizedWord: e.word,
+                    }));
+                    setDictResults(localMatches);
+                  }
+                }
+              } catch {
+                // ignore
+              }
+            }
+            setDictLoading(false);
+          } else {
+            setDictLoading(false);
           }
-          setDictLoading(false);
 
           let resolvedMeaning = localMatches[0]?.definition || "";
 
@@ -1633,6 +1644,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
           const appSettings = loadAppSettings();
           const shouldAutoSave =
+            isWordLookup &&
             appSettings.autoSaveVocab &&
             (appSettings.autoSaveLanguages === "all" ||
               appSettings.autoSaveLanguages === wordLang);
@@ -1644,7 +1656,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   bookId,
-                  word: firstWord,
+                  word: lookupTerm,
                   contextSentence: text,
                   translation: resolvedMeaning,
                   sourceLanguage: wordLang,
@@ -3316,10 +3328,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </DrawerContent>
       </Drawer>
 
-      {/* Selection Drawer: Multi-Dictionary + Google Translate + Click-to-Remove Auto-Save + Highlight */}
+      {/* Selection Drawer: Multi-Dictionary (1-2 words) + Google Translate + Explain AI + Highlight */}
       <Drawer open={selectionOpen} onOpenChange={handleSelectionDrawerChange}>
-        <DrawerContent>
-          <DrawerHeader>
+        <DrawerContent className="flex max-h-[85dvh] flex-col">
+          <DrawerHeader className="shrink-0">
             <div className="flex items-start justify-between gap-2">
               <DrawerTitle dir="auto" className="line-clamp-2">
                 {selectedText}
@@ -3338,11 +3350,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
               )}
             </div>
             <DrawerDescription>
-              Offline &amp; live dictionary, online translation, vocabulary, and highlighting
+              {selectedText.trim().split(/\s+/).filter(Boolean).length <= 2
+                ? "Offline & live dictionary, translation, AI explanation, and highlighting"
+                : "Online translation, AI explanation, highlighting, and quote export"}
             </DrawerDescription>
           </DrawerHeader>
 
-          <ScrollArea className="max-h-[68dvh] px-4 pb-8">
+          <div
+            data-vaul-no-drag
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8"
+          >
             <div className="space-y-3">
               {/* Online Google Translate Card */}
               <div className="rounded-xl border bg-muted/40 p-3">
@@ -3366,8 +3383,9 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 )}
               </div>
 
-              {/* Multi-Dictionary Card */}
-              <div className="rounded-xl border bg-muted/40 p-3">
+              {/* Multi-Dictionary Card (1-2 words only) */}
+              {selectedText.trim().split(/\s+/).filter(Boolean).length <= 2 && (
+                <div className="rounded-xl border bg-muted/40 p-3">
                 <div className="mb-2 flex items-center justify-between text-xs font-medium text-muted-foreground">
                   <span className="flex items-center gap-1.5">
                     <BookMarked className="h-3.5 w-3.5" />
@@ -3440,6 +3458,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   )}
                 </Button>
               </div>
+              )}
 
               {/* Explain with AI Card (BYOK) */}
               <div className="space-y-2 rounded-xl border bg-muted/40 p-3">
@@ -3721,7 +3740,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 </div>
               </div>
             </div>
-          </ScrollArea>
+          </div>
         </DrawerContent>
       </Drawer>
 
