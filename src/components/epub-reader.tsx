@@ -805,7 +805,13 @@ export function EpubReader({ bookId }: { bookId: string }) {
       const prefersReduced =
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const style = prefersReduced ? "none" : prefsRef.current.pageTurnStyle || "flip";
+      const animEnabled = resolvedConfigRef.current.pageTurnAnimation;
+      const style =
+        prefersReduced || !animEnabled
+          ? "none"
+          : prefsRef.current.pageTurnStyle ||
+            resolvedConfigRef.current.pageTurnStyle ||
+            "flip";
 
       if (style === "none" || prefsRef.current.flow !== "paginated") {
         void advanceRendition(direction);
@@ -1001,9 +1007,29 @@ export function EpubReader({ bookId }: { bookId: string }) {
               if (!e.ctrlKey && !e.metaKey && !e.altKey) {
                 const k = e.key.toLowerCase();
                 if (
-                  ["t", "h", "b", "escape", "f", "/", "a", "+", "=", "-", "0", "m", " ", "arrowleft", "arrowright"].includes(
-                    k
-                  )
+                  [
+                    "t",
+                    "h",
+                    "b",
+                    "escape",
+                    "f",
+                    "/",
+                    "a",
+                    "+",
+                    "=",
+                    "-",
+                    "0",
+                    "m",
+                    " ",
+                    "arrowleft",
+                    "arrowright",
+                    "audiovolumeup",
+                    "audiovolumedown",
+                    "volumeup",
+                    "volumedown",
+                    "pageup",
+                    "pagedown",
+                  ].includes(k)
                 ) {
                   e.preventDefault();
                   window.dispatchEvent(
@@ -1512,10 +1538,28 @@ export function EpubReader({ bookId }: { bookId: string }) {
   // Keyboard navigation respecting RTL vs LTR + Command Palette reader commands
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if (isTyping) return;
+
       if (e.key === "ArrowRight") {
         turnPage(isRtlBookRef.current ? "prev" : "next");
       } else if (e.key === "ArrowLeft") {
         turnPage(isRtlBookRef.current ? "next" : "prev");
+      } else if (resolvedConfigRef.current.volumeKeyTurn) {
+        const k = e.key.toLowerCase();
+        const invert = resolvedConfigRef.current.volumeKeyInvert;
+        if (k === "audiovolumedown" || k === "volumedown" || k === "pagedown") {
+          e.preventDefault();
+          turnPage(invert ? "prev" : "next");
+        } else if (k === "audiovolumeup" || k === "volumeup" || k === "pageup") {
+          e.preventDefault();
+          turnPage(invert ? "next" : "prev");
+        }
       }
     }
     function onReaderCmd(e: Event) {
@@ -2451,20 +2495,49 @@ export function EpubReader({ bookId }: { bookId: string }) {
               </div>
 
               {prefs.flow === "paginated" && (
-                <div className="space-y-2">
-                  <span className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                    Page Turn Animation
-                  </span>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                      Page Turn Animation (This Book)
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      Global: {globalSettings.pageTurnAnimation ? "On" : "Off"}
+                    </span>
+                  </div>
                   <Tabs
-                    value={prefs.pageTurnStyle || "flip"}
-                    onValueChange={(v) => updatePref("pageTurnStyle", v as PageTurnStyle)}
+                    value={
+                      bookSettings.pageTurnAnimation === null
+                        ? "global"
+                        : bookSettings.pageTurnAnimation
+                          ? "on"
+                          : "off"
+                    }
+                    onValueChange={(v) =>
+                      handleUpdateBookSettings({
+                        ...bookSettings,
+                        pageTurnAnimation: v === "global" ? null : v === "on",
+                      })
+                    }
                   >
                     <TabsList className="grid w-full grid-cols-3">
-                      <TabsTrigger value="flip">Book Flip (3D)</TabsTrigger>
-                      <TabsTrigger value="slide">Slide</TabsTrigger>
-                      <TabsTrigger value="none">None</TabsTrigger>
+                      <TabsTrigger value="global">Follow Global</TabsTrigger>
+                      <TabsTrigger value="on">On</TabsTrigger>
+                      <TabsTrigger value="off">Off</TabsTrigger>
                     </TabsList>
                   </Tabs>
+                  {resolvedConfig.pageTurnAnimation && (
+                    <Tabs
+                      value={prefs.pageTurnStyle === "slide" ? "slide" : "flip"}
+                      onValueChange={(v) =>
+                        updatePref("pageTurnStyle", v as PageTurnStyle)
+                      }
+                    >
+                      <TabsList className="grid w-full grid-cols-2">
+                        <TabsTrigger value="flip">Book Flip (3D)</TabsTrigger>
+                        <TabsTrigger value="slide">Slide</TabsTrigger>
+                      </TabsList>
+                    </Tabs>
+                  )}
                 </div>
               )}
 

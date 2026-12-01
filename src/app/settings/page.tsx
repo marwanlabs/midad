@@ -14,6 +14,7 @@ import {
   Sparkles,
   Tablet,
   Trash2,
+  Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
@@ -391,6 +392,85 @@ export default function SettingsPage() {
                   <TabsTrigger value="24h">24-hour</TabsTrigger>
                 </TabsList>
               </Tabs>
+            </div>
+          )}
+
+          <Separator />
+
+          {/* Page Turn Animation */}
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <Sparkles className="h-4 w-4 text-primary" />
+                <h2>Page Turn Animation</h2>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Enable or disable animated page turns globally (overridable per book).
+              </p>
+            </div>
+            <Switch
+              checked={readerSettings.pageTurnAnimation}
+              onCheckedChange={(checked) => {
+                updateReaderSettings({ pageTurnAnimation: checked });
+                toast.success(
+                  checked ? "Page turn animation enabled" : "Page turn animation disabled"
+                );
+              }}
+            />
+          </div>
+
+          {readerSettings.pageTurnAnimation && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border bg-background/60 px-3 py-2">
+              <span className="text-xs font-medium">Animation Style</span>
+              <Tabs
+                value={readerSettings.pageTurnStyle}
+                onValueChange={(v) =>
+                  updateReaderSettings({ pageTurnStyle: v as "flip" | "slide" })
+                }
+              >
+                <TabsList>
+                  <TabsTrigger value="flip">Book Flip (3D)</TabsTrigger>
+                  <TabsTrigger value="slide">Slide</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
+
+          <Separator />
+
+          {/* Turn Pages with Volume Controls */}
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <Volume2 className="h-4 w-4 text-primary" />
+                <h2>Turn Pages with Volume Controls</h2>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Use Volume Up/Down or PageUp/PageDown keys to turn pages (works with Bluetooth page-turners, desktop keys, and supported Android browsers).
+              </p>
+            </div>
+            <Switch
+              checked={readerSettings.volumeKeyTurn}
+              onCheckedChange={(checked) => {
+                updateReaderSettings({ volumeKeyTurn: checked });
+                toast.success(
+                  checked ? "Volume-key page turning enabled" : "Volume-key page turning disabled"
+                );
+              }}
+            />
+          </div>
+
+          {readerSettings.volumeKeyTurn && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border bg-background/60 px-3 py-2">
+              <span className="text-xs font-medium">
+                Invert Volume Direction (Up = Next, Down = Previous)
+              </span>
+              <Switch
+                checked={readerSettings.volumeKeyInvert}
+                onCheckedChange={(checked) =>
+                  updateReaderSettings({ volumeKeyInvert: checked })
+                }
+              />
             </div>
           )}
         </section>
