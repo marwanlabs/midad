@@ -21,6 +21,7 @@ export interface SyncQueueItem {
   type:
     | "progress"
     | "createAnnotation"
+    | "updateAnnotation"
     | "deleteAnnotation"
     | "createVocab"
     | "toggleMastered"
@@ -236,6 +237,13 @@ export async function flushSyncQueue(): Promise<number> {
             body: JSON.stringify(item.payload),
           });
           ok = r.ok;
+        } else if (item.type === "updateAnnotation") {
+          const r = await fetch(`/api/annotations/${item.payload.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload.data ?? {}),
+          });
+          ok = r.ok || r.status === 404;
         } else if (item.type === "deleteAnnotation") {
           const r = await fetch(`/api/annotations/${item.payload.id}`, {
             method: "DELETE",

@@ -22,11 +22,21 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { bookId, cfiRange, highlightedText, noteContent, colorCode } = body as {
+    const {
+      bookId,
+      cfiRange,
+      highlightedText,
+      noteContent,
+      handwrittenData,
+      noteMode,
+      colorCode,
+    } = body as {
       bookId?: string;
       cfiRange?: string;
       highlightedText?: string;
       noteContent?: string | null;
+      handwrittenData?: string | null;
+      noteMode?: string | null;
       colorCode?: string;
     };
 
@@ -43,6 +53,11 @@ export async function POST(request: NextRequest) {
         cfiRange,
         highlightedText: highlightedText.trim(),
         noteContent: noteContent?.trim() || null,
+        handwrittenData:
+          typeof handwrittenData === "string" && handwrittenData.trim()
+            ? handwrittenData
+            : null,
+        noteMode: noteMode === "handwritten" ? "handwritten" : "text",
         colorCode: colorCode || "yellow",
       },
     });

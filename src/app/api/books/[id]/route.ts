@@ -27,6 +27,7 @@ export async function GET(
           },
         },
         annotations: { orderBy: { createdAt: "desc" } },
+        bookSettings: true,
       },
     });
 
@@ -57,6 +58,14 @@ export async function GET(
           updatedAt: dp.updatedAt,
         })),
         annotations: book.annotations,
+        bookSettings: book.bookSettings
+          ? {
+              highlightColorOverrides: book.bookSettings.highlightColorOverrides,
+              showClock: book.bookSettings.showClock,
+              pageTurnAnimation: book.bookSettings.pageTurnAnimation,
+              defaultNoteMode: book.bookSettings.defaultNoteMode,
+            }
+          : null,
       },
     });
   } catch (error) {

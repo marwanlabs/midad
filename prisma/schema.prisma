@@ -24,6 +24,7 @@ model Book {
   annotations      Annotation[]
   vocabulary       VocabularyBuilder[]
   bookmarks        Bookmark[]
+  bookSettings     BookSettings?
 
   @@map("books")
 }
@@ -61,6 +62,8 @@ model Annotation {
   cfiRange        String   @map("cfi_range") @db.Text
   highlightedText String   @map("highlighted_text") @db.Text
   noteContent     String?  @map("note_content") @db.Text
+  handwrittenData String?  @map("handwritten_data") @db.Text
+  noteMode        String?  @default("text") @map("note_mode") @db.VarChar(20)
   colorCode       String?  @default("yellow") @map("color_code") @db.VarChar(50)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -135,4 +138,33 @@ model DeviceReadingProgress {
   @@unique([bookId, deviceId], map: "uq_device_reading_progress_book_device")
   @@index([deviceId, updatedAt], map: "idx_device_progress_device_updated")
   @@map("device_reading_progress")
+}
+
+model UserSettings {
+  userId            String   @id @map("user_id") @db.VarChar(255)
+  highlightColors   Json     @map("highlight_colors")
+  showClock         Boolean  @default(false) @map("show_clock")
+  clockFormat       String   @default("12h") @map("clock_format") @db.VarChar(10)
+  pageTurnAnimation Boolean  @default(true) @map("page_turn_animation")
+  pageTurnStyle     String   @default("flip") @map("page_turn_style") @db.VarChar(20)
+  volumeKeyTurn     Boolean  @default(false) @map("volume_key_turn")
+  volumeKeyInvert   Boolean  @default(false) @map("volume_key_invert")
+  defaultNoteMode   String   @default("text") @map("default_note_mode") @db.VarChar(20)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("user_settings")
+}
+
+model BookSettings {
+  id                      String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookId                  String   @unique @map("book_id") @db.Uuid
+  highlightColorOverrides Json?    @map("highlight_color_overrides")
+  showClock               Boolean? @map("show_clock")
+  pageTurnAnimation       Boolean? @map("page_turn_animation")
+  defaultNoteMode         String?  @map("default_note_mode") @db.VarChar(20)
+  updatedAt               DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@map("book_settings")
 }

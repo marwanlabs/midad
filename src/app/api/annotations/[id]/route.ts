@@ -12,7 +12,22 @@ export async function PATCH(
     const annotation = await prisma.annotation.update({
       where: { id },
       data: {
-        noteContent: typeof body.noteContent === "string" ? body.noteContent : undefined,
+        noteContent:
+          body.noteContent === null
+            ? null
+            : typeof body.noteContent === "string"
+              ? body.noteContent.trim() || null
+              : undefined,
+        handwrittenData:
+          body.handwrittenData === null
+            ? null
+            : typeof body.handwrittenData === "string"
+              ? body.handwrittenData.trim() || null
+              : undefined,
+        noteMode:
+          body.noteMode === "handwritten" || body.noteMode === "text"
+            ? body.noteMode
+            : undefined,
         colorCode: typeof body.colorCode === "string" ? body.colorCode : undefined,
       },
     });
