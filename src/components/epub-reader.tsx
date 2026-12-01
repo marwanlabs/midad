@@ -22,6 +22,7 @@ import {
   type DeviceTimelineMarker,
   type TimelineEntry,
 } from "@/components/reader/location-timeline";
+import { PageFlipGrid } from "@/components/reader/page-flip-grid";
 import {
   DEFAULT_USER_READER_SETTINGS,
   EMPTY_BOOK_READER_SETTINGS,
@@ -49,6 +50,7 @@ import {
   ChevronRight,
   Highlighter,
   Languages,
+  LayoutGrid,
   List,
   Loader2,
   Minus,
@@ -459,6 +461,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectionOpen, setSelectionOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [pageFlipOpen, setPageFlipOpen] = useState(false);
   const [activeFootnote, setActiveFootnote] = useState<ResolvedFootnote | null>(null);
 
   // Global & Per-Book Reader Settings (PostgreSQL + localStorage cache)
@@ -1868,6 +1871,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
           <Button
             variant="ghost"
             size="icon"
+            onClick={() => setPageFlipOpen((v) => !v)}
+            aria-label="Page Flip Grid View"
+            title="Page Flip Card Grid"
+          >
+            <LayoutGrid className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={handleToggleBookmark}
             aria-label="Bookmark page"
             title={activePageBookmark ? "Remove bookmark" : "Bookmark this page"}
@@ -3011,6 +3023,39 @@ export function EpubReader({ bookId }: { bookId: string }) {
           </ScrollArea>
         </DrawerContent>
       </Drawer>
+
+      {/* Page Flip Chapter Card Grid View */}
+      <PageFlipGrid
+        open={pageFlipOpen}
+        onClose={() => setPageFlipOpen(false)}
+        book={bookRef.current}
+        toc={toc}
+        currentPct={progressPct}
+        isRtl={isRtlBook}
+        googleFont={prefs.googleFont}
+        themeColors={colors}
+        onSelectPage={(href, approxPct, chapterTitle) => {
+          const book = bookRef.current;
+          const rendition = renditionRef.current;
+          if (!rendition) return;
+          if (currentCfiRef.current) {
+            pushTimelinePoint(
+              currentCfiRef.current,
+              progressPctRef.current,
+              currentLabelRef.current
+            );
+          }
+          if (book && book.locations.length() > 0 && approxPct > 0) {
+            const cfi = book.locations.cfiFromPercentage(approxPct / 100);
+            if (cfi) {
+              rendition.display(cfi);
+              toast.success(`Jumped to ${chapterTitle} (${approxPct}%)`);
+              return;
+            }
+          }
+          rendition.display(href);
+        }}
+      />
 
       {/* Highlight Color Legend & Custom Colors Drawer */}
       <ColorLegendDrawer
