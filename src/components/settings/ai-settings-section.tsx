@@ -9,6 +9,7 @@ import {
   Loader2,
   Mic,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -71,6 +72,35 @@ function LlmConfigFields({
 }) {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [detectedModels, setDetectedModels] = useState<string[]>([]);
+
+  async function handleFetchModels() {
+    setFetchingModels(true);
+    try {
+      const res = await fetch("/api/ai/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "llm",
+          provider: config.provider,
+          baseUrl: config.baseUrl,
+          apiKey: config.apiKey,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data.ok || !Array.isArray(data.models) || data.models.length === 0) {
+        toast.error(data.error || "No models returned by provider");
+        return;
+      }
+      setDetectedModels(data.models);
+      toast.success(`Found ${data.models.length} model(s)`);
+    } catch {
+      toast.error("Failed to fetch models");
+    } finally {
+      setFetchingModels(false);
+    }
+  }
 
   async function handleTest() {
     setTesting(true);
@@ -141,13 +171,45 @@ function LlmConfigFields({
         </div>
 
         <div className="space-y-1">
-          <label className="text-[11px] text-muted-foreground">Model</label>
-          <Input
-            value={config.model}
-            onChange={(e) => onChange({ ...config, model: e.target.value })}
-            placeholder={LLM_PRESETS[config.provider].model}
-            className="h-9 text-xs"
-          />
+          <div className="flex items-center justify-between">
+            <label className="text-[11px] text-muted-foreground">Model</label>
+            <button
+              type="button"
+              onClick={handleFetchModels}
+              disabled={fetchingModels}
+              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-primary hover:underline disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${fetchingModels ? "animate-spin" : ""}`}
+              />
+              {fetchingModels ? "Loading..." : "Fetch models"}
+            </button>
+          </div>
+          {detectedModels.length > 0 ? (
+            <select
+              value={detectedModels.includes(config.model) ? config.model : ""}
+              onChange={(e) => {
+                if (e.target.value) onChange({ ...config, model: e.target.value });
+              }}
+              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+            >
+              {!detectedModels.includes(config.model) && (
+                <option value="">{config.model || "Select a model..."}</option>
+              )}
+              {detectedModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <Input
+              value={config.model}
+              onChange={(e) => onChange({ ...config, model: e.target.value })}
+              placeholder={LLM_PRESETS[config.provider].model}
+              className="h-9 text-xs"
+            />
+          )}
         </div>
       </div>
 
@@ -363,6 +425,35 @@ export function AiSettingsSection({
 }: AiSettingsSectionProps) {
   const [testingDict, setTestingDict] = useState(false);
   const [dictTestResult, setDictTestResult] = useState<TestResult | null>(null);
+  const [fetchingDictModels, setFetchingDictModels] = useState(false);
+  const [detectedDictModels, setDetectedDictModels] = useState<string[]>([]);
+
+  async function handleFetchDictModels() {
+    setFetchingDictModels(true);
+    try {
+      const res = await fetch("/api/ai/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "dictation",
+          provider: aiConfig.dictation.provider,
+          baseUrl: aiConfig.dictation.baseUrl,
+          apiKey: aiConfig.dictation.apiKey,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data.ok || !Array.isArray(data.models) || data.models.length === 0) {
+        toast.error(data.error || "No models returned by provider");
+        return;
+      }
+      setDetectedDictModels(data.models);
+      toast.success(`Found ${data.models.length} model(s)`);
+    } catch {
+      toast.error("Failed to fetch models");
+    } finally {
+      setFetchingDictModels(false);
+    }
+  }
 
   async function handleTestDictation() {
     setTestingDict(true);
@@ -452,17 +543,60 @@ export function AiSettingsSection({
             </select>
           </div>
           <div className="space-y-1">
-            <label className="text-[11px] text-muted-foreground">Model</label>
-            <Input
-              value={aiConfig.dictation.model}
-              onChange={(e) =>
-                onChange({
-                  ...aiConfig,
-                  dictation: { ...aiConfig.dictation, model: e.target.value },
-                })
-              }
-              className="h-9 text-xs"
-            />
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] text-muted-foreground">Model</label>
+              <button
+                type="button"
+                onClick={handleFetchDictModels}
+                disabled={fetchingDictModels}
+                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-primary hover:underline disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${fetchingDictModels ? "animate-spin" : ""}`}
+                />
+                {fetchingDictModels ? "Loading..." : "Fetch models"}
+              </button>
+            </div>
+            {detectedDictModels.length > 0 ? (
+              <select
+                value={
+                  detectedDictModels.includes(aiConfig.dictation.model)
+                    ? aiConfig.dictation.model
+                    : ""
+                }
+                onChange={(e) => {
+                  if (e.target.value) {
+                    onChange({
+                      ...aiConfig,
+                      dictation: { ...aiConfig.dictation, model: e.target.value },
+                    });
+                  }
+                }}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
+              >
+                {!detectedDictModels.includes(aiConfig.dictation.model) && (
+                  <option value="">
+                    {aiConfig.dictation.model || "Select a model..."}
+                  </option>
+                )}
+                {detectedDictModels.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input
+                value={aiConfig.dictation.model}
+                onChange={(e) =>
+                  onChange({
+                    ...aiConfig,
+                    dictation: { ...aiConfig.dictation, model: e.target.value },
+                  })
+                }
+                className="h-9 text-xs"
+              />
+            )}
           </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
