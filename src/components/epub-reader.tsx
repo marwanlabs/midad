@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import NumberFlow from "@number-flow/react";
@@ -10,6 +10,26 @@ import {
   captureEpubPageSnapshot,
   type EpubPageSnapshot,
 } from "@/components/page-curl-overlay";
+import {
+  ColorLegendDrawer,
+  ColorLegendTrigger,
+} from "@/components/reader/color-legend-drawer";
+import {
+  DEFAULT_USER_READER_SETTINGS,
+  EMPTY_BOOK_READER_SETTINGS,
+  cacheBookSettings,
+  fetchAndCacheGlobalSettings,
+  hexToRgba,
+  loadCachedBookSettings,
+  loadCachedGlobalSettings,
+  resolveBookConfig,
+  resolveColorHex,
+  resolveColorLabel,
+  saveBookSettings,
+  saveGlobalSettings,
+  type BookReaderSettings,
+  type UserReaderSettings,
+} from "@/lib/reader-config";
 import ePub, { type Book, type NavItem, type Rendition } from "epubjs";
 import {
   ArrowLeft,
@@ -97,6 +117,8 @@ interface AnnotationRecord {
   cfiRange: string;
   highlightedText: string;
   noteContent: string | null;
+  handwrittenData?: string | null;
+  noteMode?: string | null;
   colorCode: string | null;
 }
 
@@ -117,6 +139,7 @@ interface BookMeta {
   progress: { currentCfi: string; progressPercentage: number } | null;
   deviceProgresses?: DeviceProgressRecord[];
   annotations: AnnotationRecord[];
+  bookSettings?: BookReaderSettings | null;
 }
 
 interface LocalSearchHit {
@@ -428,7 +451,43 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [typoOpen, setTypoOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectionOpen, setSelectionOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
   const [activeFootnote, setActiveFootnote] = useState<ResolvedFootnote | null>(null);
+
+  // Global & Per-Book Reader Settings (PostgreSQL + localStorage cache)
+  const [globalSettings, setGlobalSettings] = useState<UserReaderSettings>(
+    DEFAULT_USER_READER_SETTINGS
+  );
+  const [bookSettings, setBookSettings] = useState<BookReaderSettings>(
+    EMPTY_BOOK_READER_SETTINGS
+  );
+  const resolvedConfig = useMemo(
+    () => resolveBookConfig(globalSettings, bookSettings),
+    [globalSettings, bookSettings]
+  );
+  const resolvedConfigRef = useRef(resolvedConfig);
+  useEffect(() => {
+    resolvedConfigRef.current = resolvedConfig;
+  }, [resolvedConfig]);
+
+  useEffect(() => {
+    setGlobalSettings(loadCachedGlobalSettings());
+    setBookSettings(loadCachedBookSettings(bookId));
+    fetchAndCacheGlobalSettings().then(setGlobalSettings).catch(() => {});
+  }, [bookId]);
+
+  const handleUpdateGlobalSettings = useCallback((next: UserReaderSettings) => {
+    setGlobalSettings(next);
+    void saveGlobalSettings(next);
+  }, []);
+
+  const handleUpdateBookSettings = useCallback(
+    (next: BookReaderSettings) => {
+      setBookSettings(next);
+      void saveBookSettings(bookId, next);
+    },
+    [bookId]
+  );
 
   // Full Google Fonts Catalog
   const [fontSearch, setFontSearch] = useState("");
@@ -571,8 +630,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
   // Re-apply highlights cleanly after font/layout changes
   const reapplyHighlights = useCallback((rendition: Rendition) => {
+    const palette = resolvedConfigRef.current.colors;
     for (const ann of annotationsRef.current) {
-      const fill = HIGHLIGHT_COLORS[ann.colorCode || "yellow"] || HIGHLIGHT_COLORS.yellow;
+      const hex = resolveColorHex(ann.colorCode, palette);
+      const fill = hexToRgba(hex, 0.45);
       try {
         rendition.annotations.remove(ann.cfiRange, "highlight");
       } catch {
@@ -816,6 +877,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
         setMeta(bookMeta);
         setAnnotations(bookMeta.annotations || []);
         annotationsRef.current = bookMeta.annotations || [];
+        if (bookMeta.bookSettings) {
+          setBookSettings(bookMeta.bookSettings);
+          cacheBookSettings(bookId, bookMeta.bookSettings);
+        }
         if (bookMeta.progress) {
           setProgressPct(bookMeta.progress.progressPercentage);
         }
@@ -1640,7 +1705,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
       noteContent: noteInput.trim() || null,
       colorCode: highlightColor,
     };
-    const fill = HIGHLIGHT_COLORS[highlightColor] || HIGHLIGHT_COLORS.yellow;
+    const fill = hexToRgba(
+      resolveColorHex(highlightColor, resolvedConfig.colors),
+      0.45
+    );
 
     try {
       const res = await fetch("/api/annotations", {
@@ -1736,6 +1804,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <ColorLegendTrigger
+            colors={resolvedConfig.colors}
+            onClick={() => setLegendOpen(true)}
+          />
           <Button
             variant="ghost"
             size="icon"
@@ -2092,19 +2164,35 @@ export function EpubReader({ bookId }: { bookId: string }) {
               <div className="space-y-3">
                 {/* Color Filter & Sort Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1">
-                    {(["all", "yellow", "green", "blue", "pink"] as const).map((c) => (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setHighlightFilter("all")}
+                      className={`cursor-pointer rounded-full border px-2 py-0.5 text-[11px] transition-all ${
+                        highlightFilter === "all"
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "bg-muted/50 hover:bg-accent"
+                      }`}
+                    >
+                      All
+                    </button>
+                    {resolvedConfig.colors.map((c) => (
                       <button
-                        key={c}
+                        key={c.id}
                         type="button"
-                        onClick={() => setHighlightFilter(c)}
-                        className={`cursor-pointer rounded-full border px-2 py-0.5 text-[11px] capitalize transition-all ${
-                          highlightFilter === c
+                        onClick={() => setHighlightFilter(c.id)}
+                        title={c.meaning}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-all ${
+                          highlightFilter === c.id
                             ? "border-primary bg-primary text-primary-foreground"
                             : "bg-muted/50 hover:bg-accent"
                         }`}
                       >
-                        {c}
+                        <span
+                          className="h-2.5 w-2.5 rounded-full border border-black/15"
+                          style={{ backgroundColor: c.hex }}
+                        />
+                        <span className="max-w-[7rem] truncate">{c.meaning}</span>
                       </button>
                     ))}
                   </div>
@@ -2138,9 +2226,11 @@ export function EpubReader({ bookId }: { bookId: string }) {
                     })
                     .map((ann) => {
                       const rtl = isArabicText(ann.highlightedText) || isRtlBook;
-                      const barColor =
-                        HIGHLIGHT_COLORS[ann.colorCode || "yellow"] ||
-                        HIGHLIGHT_COLORS.yellow;
+                      const colorInfo = resolveColorLabel(
+                        ann.colorCode,
+                        resolvedConfig.colors
+                      );
+                      const barColor = hexToRgba(colorInfo.hex, 0.85);
                       return (
                         <div
                           key={ann.id}
@@ -2813,28 +2903,49 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
               {/* Highlight & Note Section */}
               <div className="space-y-3 rounded-xl border p-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                     <Highlighter className="h-3.5 w-3.5" />
                     {t("highlightColor")}
                   </span>
-                  <div className="flex gap-2">
-                    {Object.entries(HIGHLIGHT_COLORS).map(([name, rgba]) => (
+                  <div className="flex flex-wrap gap-2">
+                    {resolvedConfig.colors.map((c) => (
                       <button
-                        key={name}
+                        key={c.id}
                         type="button"
-                        aria-label={`Highlight ${name}`}
-                        onClick={() => setHighlightColor(name)}
+                        aria-label={`Highlight ${c.name}: ${c.meaning}`}
+                        title={`${c.name} — ${c.meaning}`}
+                        onClick={() => setHighlightColor(c.id)}
                         className={`h-7 w-7 cursor-pointer rounded-full border-2 transition-transform ${
-                          highlightColor === name
+                          highlightColor === c.id
                             ? "scale-110 border-foreground"
                             : "border-transparent"
                         }`}
-                        style={{ backgroundColor: rgba }}
+                        style={{ backgroundColor: c.hex }}
                       />
                     ))}
                   </div>
                 </div>
+                {(() => {
+                  const activeColor = resolveColorLabel(
+                    highlightColor,
+                    resolvedConfig.colors
+                  );
+                  return (
+                    <div className="flex items-center justify-between rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs">
+                      <span className="flex items-center gap-1.5 font-medium">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: activeColor.hex }}
+                        />
+                        {activeColor.name}
+                      </span>
+                      <span className="truncate text-muted-foreground" dir="auto">
+                        {activeColor.meaning}
+                      </span>
+                    </div>
+                  );
+                })()}
                 <Input
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
@@ -2850,6 +2961,18 @@ export function EpubReader({ bookId }: { bookId: string }) {
           </ScrollArea>
         </DrawerContent>
       </Drawer>
+
+      {/* Highlight Color Legend & Custom Colors Drawer */}
+      <ColorLegendDrawer
+        open={legendOpen}
+        onOpenChange={setLegendOpen}
+        bookTitle={meta?.title || "Book"}
+        resolvedColors={resolvedConfig.colors}
+        globalSettings={globalSettings}
+        bookSettings={bookSettings}
+        onUpdateGlobalSettings={handleUpdateGlobalSettings}
+        onUpdateBookSettings={handleUpdateBookSettings}
+      />
 
       {/* Kindle-Style Footnote Pop-up Drawer */}
       <Drawer

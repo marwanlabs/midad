@@ -5,8 +5,10 @@ import {
   BookA,
   Check,
   Globe,
+  Highlighter,
   Monitor,
   Palette,
+  Plus,
   Smartphone,
   Sparkles,
   Tablet,
@@ -36,6 +38,15 @@ import {
   type AppSettings,
   type AutoSaveLanguageScope,
 } from "@/lib/reader-settings";
+import {
+  DEFAULT_USER_READER_SETTINGS,
+  fetchAndCacheGlobalSettings,
+  loadCachedGlobalSettings,
+  normalizeHex,
+  saveGlobalSettings,
+  type HighlightColorDef,
+  type UserReaderSettings,
+} from "@/lib/reader-config";
 import { getDictionaryCount } from "@/lib/dictionary-db";
 
 interface SyncedDeviceItem {
@@ -57,6 +68,12 @@ export default function SettingsPage() {
   const { lang, setLang, t } = useI18n();
   const { theme, setTheme } = useAppTheme();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [readerSettings, setReaderSettings] = useState<UserReaderSettings>(
+    DEFAULT_USER_READER_SETTINGS
+  );
+  const [newColorName, setNewColorName] = useState("");
+  const [newColorHex, setNewColorHex] = useState("#A855F7");
+  const [newColorMeaning, setNewColorMeaning] = useState("");
   const [dictCount, setDictCount] = useState(0);
   const [device, setDevice] = useState<DeviceIdentity | null>(null);
   const [deviceNameInput, setDeviceNameInput] = useState("");
@@ -77,6 +94,8 @@ export default function SettingsPage() {
 
   useEffect(() => {
     setSettings(loadAppSettings());
+    setReaderSettings(loadCachedGlobalSettings());
+    fetchAndCacheGlobalSettings().then(setReaderSettings).catch(() => {});
     getDictionaryCount().then(setDictCount).catch(() => {});
     const identity = getOrCreateDeviceIdentity();
     setDevice(identity);
@@ -125,6 +144,49 @@ export default function SettingsPage() {
     setSettings(next);
     saveAppSettings(next);
     toast.success("Settings saved");
+  }
+
+  function updateReaderSettings(patch: Partial<UserReaderSettings>) {
+    const next = { ...readerSettings, ...patch };
+    setReaderSettings(next);
+    void saveGlobalSettings(next);
+  }
+
+  function handleUpdateColorMeaning(id: string, meaning: string) {
+    const nextColors = readerSettings.highlightColors.map((c) =>
+      c.id === id ? { ...c, meaning } : c
+    );
+    updateReaderSettings({ highlightColors: nextColors });
+  }
+
+  function handleAddGlobalColor() {
+    const name = newColorName.trim();
+    const meaning = newColorMeaning.trim();
+    if (!name || !meaning) {
+      toast.error("Please enter both a color name and meaning");
+      return;
+    }
+    const custom: HighlightColorDef = {
+      id: `custom-${Date.now().toString(36)}`,
+      name,
+      hex: normalizeHex(newColorHex, "#A855F7"),
+      meaning,
+      isDefault: false,
+    };
+    updateReaderSettings({
+      highlightColors: [...readerSettings.highlightColors, custom],
+    });
+    setNewColorName("");
+    setNewColorMeaning("");
+    setNewColorHex("#A855F7");
+    toast.success(`Added "${name}" globally`);
+  }
+
+  function handleRemoveGlobalColor(id: string) {
+    updateReaderSettings({
+      highlightColors: readerSettings.highlightColors.filter((c) => c.id !== id),
+    });
+    toast.success("Custom color removed");
   }
 
   return (
@@ -289,6 +351,100 @@ export default function SettingsPage() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </section>
+
+        {/* Highlight Colors & Global Meanings */}
+        <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-xs">
+          <div>
+            <div className="flex items-center gap-2 font-semibold">
+              <Highlighter className="h-4 w-4 text-primary" />
+              <h2>Highlight Colors &amp; Global Meanings</h2>
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Assign a global meaning to each highlight color (overridable per book inside the reader) or add custom hex colors.
+            </p>
+          </div>
+
+          <div className="space-y-2.5">
+            {readerSettings.highlightColors.map((color) => (
+              <div
+                key={color.id}
+                className="flex flex-col gap-2 rounded-xl border bg-background/60 p-3 sm:flex-row sm:items-center"
+              >
+                <div className="flex items-center gap-2.5 sm:w-40">
+                  <span
+                    className="h-6 w-6 shrink-0 rounded-full border border-black/15"
+                    style={{ backgroundColor: color.hex }}
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{color.name}</div>
+                    <code className="text-[10px] text-muted-foreground">{color.hex}</code>
+                  </div>
+                </div>
+                <Input
+                  value={color.meaning}
+                  onChange={(e) => handleUpdateColorMeaning(color.id, e.target.value)}
+                  placeholder="Color meaning..."
+                  dir="auto"
+                  className="flex-1 text-xs"
+                />
+                {!color.isDefault && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => handleRemoveGlobalColor(color.id)}
+                    aria-label={`Remove ${color.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <Separator />
+
+          <div className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Add Global Custom Color
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={normalizeHex(newColorHex, "#A855F7")}
+                  onChange={(e) => setNewColorHex(e.target.value.toUpperCase())}
+                  className="h-9 w-11 cursor-pointer rounded-lg border bg-transparent p-0.5"
+                />
+                <Input
+                  value={newColorHex}
+                  onChange={(e) => setNewColorHex(e.target.value)}
+                  placeholder="#A855F7"
+                  className="w-24 font-mono text-xs"
+                  maxLength={7}
+                />
+              </div>
+              <Input
+                value={newColorName}
+                onChange={(e) => setNewColorName(e.target.value)}
+                placeholder="Name (e.g. Purple)"
+                className="sm:w-36 text-xs"
+                dir="auto"
+              />
+              <Input
+                value={newColorMeaning}
+                onChange={(e) => setNewColorMeaning(e.target.value)}
+                placeholder="Meaning..."
+                className="flex-1 text-xs"
+                dir="auto"
+              />
+              <Button size="sm" onClick={handleAddGlobalColor} className="shrink-0">
+                <Plus className="h-4 w-4" />
+                Add
+              </Button>
             </div>
           </div>
         </section>
