@@ -196,7 +196,7 @@ export function applyDomHighlightsToRendition(
 
             const mark = doc.createElement("mark");
             mark.setAttribute("data-midad-ann-id", slice.annId);
-            mark.style.backgroundColor = slice.fill;
+            mark.style.setProperty("background-color", slice.fill, "important");
             mark.style.color = "inherit";
             mark.style.borderRadius = "3px";
             mark.style.padding = "0 1px";

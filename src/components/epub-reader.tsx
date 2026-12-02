@@ -388,7 +388,7 @@ function injectEpubDocumentStyles(
           : ""
       }
     }
-    body * {
+    body *:not(mark[data-midad-ann-id]) {
       background-color: transparent !important;
       color: inherit !important;
     }
