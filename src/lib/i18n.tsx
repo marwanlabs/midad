@@ -10,6 +10,8 @@ const TRANSLATIONS: Record<UiLang, Record<string, string>> = {
   en: {
     appName: "Midad",
     library: "Library",
+    review: "Review",
+    reviewShort: "Review",
     vocabulary: "Vocabulary",
     vocabShort: "Vocab",
     search: "Search",
@@ -61,6 +63,8 @@ const TRANSLATIONS: Record<UiLang, Record<string, string>> = {
   ar: {
     appName: "مداد",
     library: "المكتبة",
+    review: "المراجعة",
+    reviewShort: "مراجعة",
     vocabulary: "المفردات",
     vocabShort: "المفردات",
     search: "بحث",

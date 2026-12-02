@@ -63,35 +63,66 @@ model Annotation {
   highlightedText String   @map("highlighted_text") @db.Text
   noteContent     String?  @map("note_content") @db.Text
   handwrittenData String?  @map("handwritten_data") @db.Text
-  noteMode        String?  @default("text") @map("note_mode") @db.VarChar(20)
-  colorCode       String?  @default("yellow") @map("color_code") @db.VarChar(50)
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  noteMode           String?   @default("text") @map("note_mode") @db.VarChar(20)
+  colorCode          String?   @default("yellow") @map("color_code") @db.VarChar(50)
+  easeFactor         Float     @default(2.5) @map("ease_factor")
+  intervalDays       Float     @default(0) @map("interval_days")
+  repetitions        Int       @default(0)
+  lapses             Int       @default(0)
+  dueAt              DateTime  @default(now()) @map("due_at") @db.Timestamptz(6)
+  lastReviewedAt     DateTime? @map("last_reviewed_at") @db.Timestamptz(6)
+  archivedFromReview Boolean   @default(false) @map("archived_from_review")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
 
+  @@index([dueAt], map: "idx_annotations_due")
   @@map("annotations")
 }
 
 model VocabularyBuilder {
-  id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  userId          String   @default("local-user") @map("user_id") @db.VarChar(255)
-  bookId          String?  @map("book_id") @db.Uuid
-  word            String   @db.VarChar(255)
-  contextSentence String?  @map("context_sentence") @db.Text
-  translation     String   @db.Text
-  sourceLanguage  String?  @map("source_language") @db.VarChar(10)
-  targetLanguage  String?  @map("target_language") @db.VarChar(10)
-  mastered        Boolean? @default(false)
-  source          String?  @default("auto") @db.VarChar(20)
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id              String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId          String    @default("local-user") @map("user_id") @db.VarChar(255)
+  bookId          String?   @map("book_id") @db.Uuid
+  word            String    @db.VarChar(255)
+  contextSentence String?   @map("context_sentence") @db.Text
+  translation     String    @db.Text
+  sourceLanguage  String?   @map("source_language") @db.VarChar(10)
+  targetLanguage  String?   @map("target_language") @db.VarChar(10)
+  mastered        Boolean?  @default(false)
+  source          String?   @default("auto") @db.VarChar(20)
+  easeFactor      Float     @default(2.5) @map("ease_factor")
+  intervalDays    Float     @default(0) @map("interval_days")
+  repetitions     Int       @default(0)
+  lapses          Int       @default(0)
+  dueAt           DateTime  @default(now()) @map("due_at") @db.Timestamptz(6)
+  lastReviewedAt  DateTime? @map("last_reviewed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   book Book? @relation(fields: [bookId], references: [id], onDelete: SetNull)
 
   @@index([word], map: "idx_vocab_word")
   @@index([bookId], map: "idx_vocab_book")
   @@index([source], map: "idx_vocab_source")
+  @@index([userId, dueAt], map: "idx_vocab_user_due")
   @@map("vocabulary_builder")
+}
+
+model ReviewLog {
+  id           String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId       String   @default("local-user") @map("user_id") @db.VarChar(255)
+  itemType     String   @map("item_type") @db.VarChar(20)
+  itemId       String   @map("item_id") @db.Uuid
+  rating       Int
+  durationMs   Int      @default(0) @map("duration_ms")
+  intervalDays Float    @default(0) @map("interval_days")
+  easeFactor   Float    @default(2.5) @map("ease_factor")
+  reviewedAt   DateTime @default(now()) @map("reviewed_at") @db.Timestamptz(6)
+
+  @@index([userId, reviewedAt], map: "idx_review_logs_user_date")
+  @@index([itemType, itemId], map: "idx_review_logs_item")
+  @@map("review_logs")
 }
 
 model Bookmark {

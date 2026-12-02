@@ -8,6 +8,7 @@ import {
   BookMarked,
   Download,
   Keyboard,
+  Layers,
   Library,
   Moon,
   Search,
@@ -84,6 +85,17 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
             <Link href="/">
               <Library className="h-4 w-4" />
               {t("library")}
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant={pathname === "/review" ? "secondary" : "ghost"}
+            className="w-full justify-start gap-2.5"
+            size="sm"
+          >
+            <Link href="/review">
+              <Layers className="h-4 w-4" />
+              {t("review")}
             </Link>
           </Button>
           <Button
@@ -196,11 +208,13 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
           <div className="hidden text-sm font-medium text-muted-foreground md:block">
             {pathname === "/"
               ? t("myLibrary")
-              : pathname === "/vocabulary"
-                ? t("vocabulary")
-                : pathname === "/settings"
-                  ? t("settings")
-                  : t("appName")}
+              : pathname === "/review"
+                ? t("review")
+                : pathname === "/vocabulary"
+                  ? t("vocabulary")
+                  : pathname === "/settings"
+                    ? t("settings")
+                    : t("appName")}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -254,6 +268,16 @@ export function AppHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
             </button>
           }
         />
+
+        <Link
+          href="/review"
+          className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium ${
+            pathname === "/review" ? "text-primary" : "text-muted-foreground"
+          }`}
+        >
+          <Layers className="h-5 w-5" />
+          {t("reviewShort")}
+        </Link>
 
         <Link
           href="/vocabulary"

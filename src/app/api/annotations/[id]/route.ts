@@ -29,6 +29,10 @@ export async function PATCH(
             ? body.noteMode
             : undefined,
         colorCode: typeof body.colorCode === "string" ? body.colorCode : undefined,
+        archivedFromReview:
+          typeof body.archivedFromReview === "boolean"
+            ? body.archivedFromReview
+            : undefined,
       },
     });
 
