@@ -1,4 +1,4 @@
-const CACHE_NAME = "midad-pwa-v5";
+const CACHE_NAME = "midad-pwa-v6";
 const SHELL_ASSETS = [
   "/manifest.webmanifest",
   "/manifest.json",
@@ -37,6 +37,14 @@ self.addEventListener("fetch", (event) => {
     (url.pathname === "/sw.js" ||
       url.pathname === "/manifest.webmanifest" ||
       url.pathname === "/manifest.json")
+  ) {
+    return;
+  }
+
+  // Never intercept audiobook audio streaming (Range requests) or progress sync
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith("/api/audiobooks/") || url.pathname.startsWith("/api/listening/"))
   ) {
     return;
   }

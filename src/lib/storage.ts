@@ -12,3 +12,7 @@ export function getDictionaryStorageDir(): string {
 export async function ensureDir(dirPath: string): Promise<void> {
   await fs.mkdir(dirPath, { recursive: true });
 }
+
+export function getAudiobookStorageDir(): string {
+  return path.resolve(process.env.AUDIOBOOK_STORAGE_DIR || "./data/audiobooks");
+}

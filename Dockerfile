@@ -21,7 +21,7 @@ ENV HOSTNAME="0.0.0.0"
 
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs && \
-    mkdir -p /data/epubs /data/dictionaries && \
+    mkdir -p /data/epubs /data/dictionaries /data/audiobooks && \
     chown -R nextjs:nodejs /data
 
 COPY --from=builder /app/public ./public

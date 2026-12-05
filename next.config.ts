@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "50mb",
     },
+    // Audiobook uploads stream through middleware; raise the 10MB default.
+    middlewareClientMaxBodySize: "2gb",
   },
   async headers() {
     return [

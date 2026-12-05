@@ -25,6 +25,7 @@ model Book {
   vocabulary       VocabularyBuilder[]
   bookmarks        Bookmark[]
   bookSettings     BookSettings?
+  audiobooks       Audiobook[]
 
   @@map("books")
 }
@@ -149,6 +150,7 @@ model Device {
   updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   progresses DeviceReadingProgress[]
+  listeningProgresses DeviceListeningProgress[]
 
   @@index([userId], map: "idx_devices_user")
   @@map("devices")
@@ -199,4 +201,111 @@ model BookSettings {
   book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
 
   @@map("book_settings")
+}
+
+model Audiobook {
+  id               String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId           String   @default("local-user") @map("user_id") @db.VarChar(255)
+  title            String   @db.VarChar(255)
+  author           String?  @db.VarChar(255)
+  narrator         String?  @db.VarChar(255)
+  coverImagePath   String?  @map("cover_image_path") @db.Text
+  linkedBookId     String?  @map("linked_book_id") @db.Uuid
+  totalDurationSec Float    @default(0) @map("total_duration_sec")
+  status           String   @default("uploading") @db.VarChar(20)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  linkedBook       Book?                     @relation(fields: [linkedBookId], references: [id], onDelete: SetNull)
+  tracks           AudiobookTrack[]
+  chapters         AudiobookChapter[]
+  progress         ListeningProgress?
+  deviceProgresses DeviceListeningProgress[]
+  sessions         ListeningSession[]
+
+  @@index([userId], map: "idx_audiobooks_user")
+  @@map("audiobooks")
+}
+
+model AudiobookTrack {
+  id             String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  audiobookId    String @map("audiobook_id") @db.Uuid
+  index          Int
+  title          String @db.VarChar(255)
+  originalName   String @map("original_name") @db.VarChar(255)
+  filePath       String @map("file_path") @db.Text
+  mimeType       String @map("mime_type") @db.VarChar(50)
+  sizeBytes      BigInt @map("size_bytes")
+  durationSec    Float  @default(0) @map("duration_sec")
+  startOffsetSec Float  @default(0) @map("start_offset_sec")
+
+  audiobook Audiobook @relation(fields: [audiobookId], references: [id], onDelete: Cascade)
+
+  @@unique([audiobookId, index], map: "uq_audiobook_track_index")
+  @@map("audiobook_tracks")
+}
+
+model AudiobookChapter {
+  id          String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  audiobookId String @map("audiobook_id") @db.Uuid
+  index       Int
+  title       String @db.VarChar(255)
+  trackIndex  Int    @map("track_index")
+  startSec    Float  @map("start_sec")
+
+  audiobook Audiobook @relation(fields: [audiobookId], references: [id], onDelete: Cascade)
+
+  @@index([audiobookId, index], map: "idx_audiobook_chapters")
+  @@map("audiobook_chapters")
+}
+
+model ListeningProgress {
+  id                 String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  audiobookId        String   @unique @map("audiobook_id") @db.Uuid
+  trackIndex         Int      @default(0) @map("track_index")
+  positionSec        Float    @default(0) @map("position_sec")
+  globalPositionSec  Float    @default(0) @map("global_position_sec")
+  progressPercentage Decimal? @default(0.00) @map("progress_percentage") @db.Decimal(5, 2)
+  playbackRate       Float    @default(1) @map("playback_rate")
+  finished           Boolean  @default(false)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  audiobook Audiobook @relation(fields: [audiobookId], references: [id], onDelete: Cascade)
+
+  @@map("listening_progress")
+}
+
+model DeviceListeningProgress {
+  id                 String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  audiobookId        String   @map("audiobook_id") @db.Uuid
+  deviceId           String   @map("device_id") @db.VarChar(64)
+  trackIndex         Int      @default(0) @map("track_index")
+  positionSec        Float    @default(0) @map("position_sec")
+  globalPositionSec  Float    @default(0) @map("global_position_sec")
+  progressPercentage Decimal? @default(0.00) @map("progress_percentage") @db.Decimal(5, 2)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  audiobook Audiobook @relation(fields: [audiobookId], references: [id], onDelete: Cascade)
+  device    Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([audiobookId, deviceId], map: "uq_device_listening_progress")
+  @@index([deviceId, updatedAt], map: "idx_device_listening_device_updated")
+  @@map("device_listening_progress")
+}
+
+model ListeningSession {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId      String   @default("local-user") @map("user_id") @db.VarChar(255)
+  audiobookId String   @map("audiobook_id") @db.Uuid
+  deviceId    String?  @map("device_id") @db.VarChar(64)
+  startedAt   DateTime @default(now()) @map("started_at") @db.Timestamptz(6)
+  lastBeatAt  DateTime @default(now()) @map("last_beat_at") @db.Timestamptz(6)
+  listenedMs  Int      @default(0) @map("listened_ms")
+
+  audiobook Audiobook @relation(fields: [audiobookId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt], map: "idx_listening_sessions_user_date")
+  @@map("listening_sessions")
 }
