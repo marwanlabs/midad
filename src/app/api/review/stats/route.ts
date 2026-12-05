@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     startOfRange.setUTCHours(0, 0, 0, 0);
     startOfRange.setUTCDate(startOfRange.getUTCDate() - (days - 1));
 
-    const [logs, lapsedVocab, lapsedHighlights] = await Promise.all([
+    const [logs, lapsedVocab, lapsedHighlights, listeningSessions] = await Promise.all([
       prisma.reviewLog.findMany({
         where: { userId },
         orderBy: { reviewedAt: "desc" },
@@ -35,6 +35,12 @@ export async function GET(request: NextRequest) {
         orderBy: [{ lapses: "desc" }, { lastReviewedAt: "desc" }],
         take: 6,
       }),
+      prisma.listeningSession.findMany({
+        where: { userId },
+        select: { startedAt: true, lastBeatAt: true, listenedMs: true },
+        orderBy: { startedAt: "desc" },
+        take: 5000,
+      }),
     ]);
 
     // Build daily buckets
@@ -46,6 +52,7 @@ export async function GET(request: NextRequest) {
         highlightMs: number;
         vocabCount: number;
         highlightCount: number;
+        listeningMs: number;
       }
     >();
 
@@ -59,6 +66,7 @@ export async function GET(request: NextRequest) {
         highlightMs: 0,
         vocabCount: 0,
         highlightCount: 0,
+        listeningMs: 0,
       });
     }
 
@@ -101,6 +109,19 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    let todayListeningMs = 0;
+    let weekListeningMs = 0;
+    let totalListeningMs = 0;
+    for (const s of listeningSessions) {
+      const key = toDateKey(s.lastBeatAt);
+      activeDays.add(key);
+      totalListeningMs += s.listenedMs;
+      if (key === todayKey) todayListeningMs += s.listenedMs;
+      if (s.lastBeatAt >= sevenDaysAgo) weekListeningMs += s.listenedMs;
+      const bucket = dailyMap.get(key);
+      if (bucket) bucket.listeningMs += s.listenedMs;
+    }
+
     // Calculate current streak (consecutive days up to today or yesterday)
     let streakDays = 0;
     const cursor = new Date(now);
@@ -121,6 +142,9 @@ export async function GET(request: NextRequest) {
       todayCount,
       weekMs,
       totalMs,
+      todayListeningMs,
+      weekListeningMs,
+      totalListeningMs,
       totalCount,
       streakDays,
       retentionRate,
