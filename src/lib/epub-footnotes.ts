@@ -93,6 +93,27 @@ export interface ResolvedFootnote {
   href: string;
 }
 
+function normalizeEpubPath(baseHref: string, relativePath: string): string {
+  try {
+    const cleanBase = baseHref.replace(/^\/+/, "");
+    const u = new URL(relativePath, `http://epub.local/${cleanBase}`);
+    return decodeURIComponent(u.pathname.replace(/^\/+/, ""));
+  } catch {
+    return relativePath;
+  }
+}
+
+function parseDoc(loaded: unknown): Document | null {
+  if (loaded instanceof Document) return loaded;
+  if (typeof loaded === "string") {
+    const parser = new DOMParser();
+    const xhtml = parser.parseFromString(loaded, "application/xhtml+xml");
+    if (!xhtml.querySelector("parsererror")) return xhtml;
+    return parser.parseFromString(loaded, "text/html");
+  }
+  return null;
+}
+
 /**
  * Resolves a footnote from either the current chapter Document or a cross-file XHTML document.
  */
@@ -109,41 +130,90 @@ export async function resolveFootnoteFromBook(
 
   if (!targetId) return null;
 
-  // 1. Try same-document lookup first
-  if (!filePart) {
+  const resolvedPath = filePart
+    ? normalizeEpubPath(currentSectionHref || "", filePart)
+    : "";
+
+  // 1. Try same-document lookup first (handles #id and same-file.xhtml#id)
+  if (
+    !filePart ||
+    resolvedPath === currentSectionHref ||
+    currentSectionHref.endsWith(`/${filePart}`) ||
+    currentSectionHref === filePart
+  ) {
     const content = extractFootnoteContent(currentDoc, targetId);
     if (content) {
       return { label, content, href: rawHref };
     }
   }
 
-  // 2. Cross-file lookup via EPUB.js book.load(...)
-  try {
-    let resolvedPath = filePart;
-    if (filePart && currentSectionHref && !filePart.startsWith("/")) {
-      const baseDir = currentSectionHref.includes("/")
-        ? currentSectionHref.slice(0, currentSectionHref.lastIndexOf("/") + 1)
-        : "";
-      resolvedPath = baseDir + filePart;
+  // 2. Cross-file lookup via spine section or book.load(...)
+  if (resolvedPath) {
+    const candidates: string[] = [resolvedPath];
+    try {
+      const canonical = book.canonical(resolvedPath);
+      if (canonical && !candidates.includes(canonical)) candidates.push(canonical);
+    } catch {
+      // ignore
     }
+    if (filePart && !candidates.includes(filePart)) candidates.push(filePart);
 
-    if (resolvedPath) {
-      const loaded = await book.load(resolvedPath);
-      let targetDoc: Document | null = null;
-      if (loaded instanceof Document) {
-        targetDoc = loaded;
-      } else if (typeof loaded === "string") {
-        targetDoc = new DOMParser().parseFromString(loaded, "application/xhtml+xml");
+    // Also match against spine / manifest items by suffix (handles missing base dir)
+    const basename = filePart.split("/").pop() || "";
+    if (basename) {
+      const spineItems = (book.spine as unknown as { items?: Array<{ href?: string }> })?.items || [];
+      for (const item of spineItems) {
+        if (item.href && (item.href === basename || item.href.endsWith(`/${basename}`))) {
+          if (!candidates.includes(item.href)) candidates.push(item.href);
+        }
       }
-      if (targetDoc) {
-        const content = extractFootnoteContent(targetDoc, targetId);
-        if (content) {
-          return { label, content, href: `${resolvedPath}#${targetId}` };
+      const manifest = (book.packaging as unknown as { manifest?: Record<string, { href?: string }> })?.manifest || {};
+      for (const item of Object.values(manifest)) {
+        if (item?.href && (item.href === basename || item.href.endsWith(`/${basename}`))) {
+          if (!candidates.includes(item.href)) candidates.push(item.href);
         }
       }
     }
-  } catch {
-    // ignore cross-file resolution errors
+
+    // Try spine.get first (resolves relative to OPF)
+    for (const candidate of candidates) {
+      try {
+        const section = book.spine?.get(candidate);
+        if (section) {
+          const loaded: unknown = await section.load(book.load.bind(book));
+          const targetDoc =
+            loaded instanceof Document
+              ? loaded
+              : loaded instanceof Element
+                ? loaded.ownerDocument
+                : parseDoc(loaded);
+          if (targetDoc) {
+            const content = extractFootnoteContent(targetDoc, targetId);
+            if (content) {
+              return { label, content, href: `${section.href}#${targetId}` };
+            }
+          }
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+
+    // Fallback: direct book.load (for non-spine footnote files)
+    for (const candidate of candidates) {
+      try {
+        const loaded = await book.load(candidate);
+        const targetDoc = parseDoc(loaded);
+        if (targetDoc) {
+          const content = extractFootnoteContent(targetDoc, targetId);
+          if (content) {
+            return { label, content, href: `${candidate}#${targetId}` };
+          }
+        }
+      } catch {
+        // try next candidate
+      }
+    }
   }
 
   return null;
