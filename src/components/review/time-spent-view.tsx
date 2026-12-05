@@ -7,6 +7,7 @@ import {
   BarChart3,
   Clock,
   Flame,
+  Headphones,
   Loader2,
   Target,
   TrendingUp,
@@ -20,6 +21,7 @@ interface DailyPoint {
   highlightMs: number;
   vocabCount: number;
   highlightCount: number;
+  listeningMs?: number;
 }
 
 interface ReviewStats {
@@ -27,6 +29,9 @@ interface ReviewStats {
   todayCount: number;
   weekMs: number;
   totalMs: number;
+  todayListeningMs?: number;
+  weekListeningMs?: number;
+  totalListeningMs?: number;
   totalCount: number;
   streakDays: number;
   retentionRate: number;
@@ -146,6 +151,22 @@ export function TimeSpentView({ refreshKey = 0 }: TimeSpentViewProps) {
           <div className="mt-0.5 text-[11px] text-muted-foreground">
             Good / Easy rate
           </div>
+        </div>
+      </div>
+
+      {/* Audiobook listening */}
+      <div className="flex items-center justify-between rounded-2xl border bg-card p-4">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Headphones className="h-4 w-4 text-violet-500" />
+          Audiobook listening
+        </div>
+        <div className="text-right text-sm tabular-nums">
+          <span className="font-bold">{formatDurationMs(stats.todayListeningMs ?? 0)}</span>
+          <span className="text-muted-foreground"> today · </span>
+          <span className="font-bold">{formatDurationMs(stats.weekListeningMs ?? 0)}</span>
+          <span className="text-muted-foreground"> 7d · </span>
+          <span className="font-bold">{formatDurationMs(stats.totalListeningMs ?? 0)}</span>
+          <span className="text-muted-foreground"> total</span>
         </div>
       </div>
 
