@@ -59,8 +59,11 @@ model ReadingProgress {
 
 model Annotation {
   id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  bookId          String   @map("book_id") @db.Uuid
-  cfiRange        String   @map("cfi_range") @db.Text
+  bookId          String?  @map("book_id") @db.Uuid
+  audiobookId     String?  @map("audiobook_id") @db.Uuid
+  cfiRange        String?  @map("cfi_range") @db.Text
+  timestampSec    Float?   @map("timestamp_sec")
+  chapterTitle    String?  @map("chapter_title") @db.VarChar(255)
   highlightedText String   @map("highlighted_text") @db.Text
   noteContent     String?  @map("note_content") @db.Text
   handwrittenData String?  @map("handwritten_data") @db.Text
@@ -76,9 +79,11 @@ model Annotation {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  book      Book?      @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  audiobook Audiobook? @relation(fields: [audiobookId], references: [id], onDelete: Cascade)
 
   @@index([dueAt], map: "idx_annotations_due")
+  @@index([audiobookId], map: "idx_annotations_audiobook")
   @@map("annotations")
 }
 
@@ -128,15 +133,20 @@ model ReviewLog {
 
 model Bookmark {
   id                 String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  bookId             String   @map("book_id") @db.Uuid
-  cfi                String   @db.Text
+  bookId             String?  @map("book_id") @db.Uuid
+  audiobookId        String?  @map("audiobook_id") @db.Uuid
+  cfi                String?  @db.Text
+  timestampSec       Float?   @map("timestamp_sec")
+  label              String?  @db.VarChar(255)
   chapterTitle       String?  @map("chapter_title") @db.VarChar(255)
   progressPercentage Decimal? @default(0.00) @map("progress_percentage") @db.Decimal(5, 2)
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  book Book @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  book      Book?      @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  audiobook Audiobook? @relation(fields: [audiobookId], references: [id], onDelete: Cascade)
 
   @@index([bookId], map: "idx_bookmarks_book")
+  @@index([audiobookId], map: "idx_bookmarks_audiobook")
   @@map("bookmarks")
 }
 
@@ -223,6 +233,8 @@ model Audiobook {
   progress         ListeningProgress?
   deviceProgresses DeviceListeningProgress[]
   sessions         ListeningSession[]
+  annotations      Annotation[]
+  bookmarks        Bookmark[]
 
   @@index([userId], map: "idx_audiobooks_user")
   @@map("audiobooks")
