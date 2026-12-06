@@ -3,16 +3,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  Bookmark,
   BookOpen,
+  Check,
   ChevronLeft,
   Headphones,
   ListMusic,
   Loader2,
   MoonStar,
+  NotebookPen,
+  Pencil,
   RotateCcw,
   RotateCw,
   SkipBack,
   SkipForward,
+  StickyNote,
+  Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -26,6 +33,7 @@ import {
   useAudioPlayerTime,
 } from "@/components/ui/audio-player";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Drawer,
   DrawerContent,
@@ -39,6 +47,17 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { NoteEditorDrawer } from "@/components/reader/note-editor-drawer";
+import { HandwritingPreview } from "@/components/reader/handwriting-canvas";
+import { DEFAULT_AI_CONFIG, type AiConfig } from "@/lib/ai-config";
+import {
+  DEFAULT_HIGHLIGHT_COLORS,
+  fetchAndCacheGlobalSettings,
+  loadCachedGlobalSettings,
+  type NoteMode,
+  type ResolvedHighlightColor,
+} from "@/lib/reader-config";
 import { getOrCreateDeviceIdentity, formatRelativeTime } from "@/lib/device-identity";
 import {
   formatDuration,
@@ -84,6 +103,29 @@ interface AudiobookDetail {
 }
 
 type TrackData = { index: number };
+
+interface AudiobookBookmark {
+  id: string;
+  audiobookId: string | null;
+  timestampSec: number | null;
+  label?: string | null;
+  chapterTitle: string | null;
+  progressPercentage: number;
+  createdAt: string;
+}
+
+interface AudiobookNote {
+  id: string;
+  audiobookId: string | null;
+  timestampSec: number | null;
+  chapterTitle: string | null;
+  highlightedText: string;
+  noteContent: string | null;
+  handwrittenData: string | null;
+  noteMode: string | null;
+  colorCode: string | null;
+  createdAt: string;
+}
 
 const SPEEDS = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5] as const;
 const SKIP_BACK_SEC = 15;
@@ -317,7 +359,19 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
 
     let trackIndex = 0;
     let position = 0;
-    if (start) {
+    const urlTimeParam =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("t")
+        : null;
+    const deepLinkSec = urlTimeParam !== null ? Number(urlTimeParam) : NaN;
+
+    if (Number.isFinite(deepLinkSec) && deepLinkSec >= 0) {
+      const clamped = Math.max(0, Math.min(audiobook.totalDurationSec - 0.5, deepLinkSec));
+      const pos = globalToPosition(tracks, clamped);
+      trackIndex = pos.trackIndex;
+      position = pos.positionSec;
+      if (start?.rate) player.setPlaybackRate(start.rate);
+    } else if (start) {
       const gapMs = Date.now() - start.at;
       const rewind = gapMs > 3_600_000 ? 15 : gapMs > 30_000 ? 5 : 0;
       trackIndex = Math.min(start.trackIndex, items.length - 1);
@@ -516,6 +570,206 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
 
   const [chaptersOpen, setChaptersOpen] = useState(false);
 
+  // ---- bookmarks & notes state ----
+  const [bookmarks, setBookmarks] = useState<AudiobookBookmark[]>([]);
+  const [notes, setNotes] = useState<AudiobookNote[]>([]);
+  const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
+  const [notesDrawerTab, setNotesDrawerTab] = useState<"notes" | "bookmarks">("notes");
+  const [savingBookmark, setSavingBookmark] = useState(false);
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [editingBookmarkLabel, setEditingBookmarkLabel] = useState("");
+
+  const [highlightColors, setHighlightColors] = useState<ResolvedHighlightColor[]>(
+    DEFAULT_HIGHLIGHT_COLORS.map((c) => ({ ...c, source: "global" as const }))
+  );
+  const [defaultNoteMode, setDefaultNoteMode] = useState<NoteMode>("text");
+  const [aiConfig, setAiConfig] = useState<AiConfig>(DEFAULT_AI_CONFIG);
+
+  const [noteEditorOpen, setNoteEditorOpen] = useState(false);
+  const [editingNote, setEditingNote] = useState<AudiobookNote | null>(null);
+  const [pendingNoteSec, setPendingNoteSec] = useState<number>(0);
+  const [pendingNoteChapter, setPendingNoteChapter] = useState<string | null>(null);
+
+  useEffect(() => {
+    const cached = loadCachedGlobalSettings();
+    setHighlightColors(cached.highlightColors.map((c) => ({ ...c, source: "global" as const })));
+    setDefaultNoteMode(cached.defaultNoteMode);
+    setAiConfig(cached.aiConfig);
+    fetchAndCacheGlobalSettings()
+      .then((s) => {
+        setHighlightColors(s.highlightColors.map((c) => ({ ...c, source: "global" as const })));
+        setDefaultNoteMode(s.defaultNoteMode);
+        setAiConfig(s.aiConfig);
+      })
+      .catch(() => {});
+
+    let active = true;
+    Promise.all([
+      fetch(`/api/bookmarks?audiobookId=${audiobook.id}`).then((r) =>
+        r.ok ? r.json() : { bookmarks: [] }
+      ),
+      fetch(`/api/annotations?audiobookId=${audiobook.id}`).then((r) =>
+        r.ok ? r.json() : { annotations: [] }
+      ),
+    ])
+      .then(([bmData, annData]) => {
+        if (!active) return;
+        setBookmarks(bmData.bookmarks || []);
+        setNotes(annData.annotations || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [audiobook.id]);
+
+  async function handleAddBookmark() {
+    if (savingBookmark) return;
+    setSavingBookmark(true);
+    const sec = Math.floor(globalSec);
+    try {
+      const res = await fetch("/api/bookmarks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          audiobookId: audiobook.id,
+          timestampSec: sec,
+          chapterTitle: currentChapter?.title ?? null,
+          progressPercentage: Number(pct.toFixed(2)),
+        }),
+      });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setBookmarks((prev) =>
+        [...prev, data.bookmark].sort((a, b) => (a.timestampSec ?? 0) - (b.timestampSec ?? 0))
+      );
+      toast.success(`Bookmarked at ${formatDuration(sec)}`, {
+        action: {
+          label: "Name it",
+          onClick: () => {
+            setNotesDrawerTab("bookmarks");
+            setNotesDrawerOpen(true);
+            setEditingBookmarkId(data.bookmark.id);
+            setEditingBookmarkLabel(data.bookmark.label || "");
+          },
+        },
+      });
+    } catch {
+      toast.error("Failed to save bookmark");
+    } finally {
+      setSavingBookmark(false);
+    }
+  }
+
+  async function handleRenameBookmark(id: string, rawLabel: string) {
+    const cleanLabel = rawLabel.trim() || null;
+    setBookmarks((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, label: cleanLabel } : b))
+    );
+    setEditingBookmarkId(null);
+    try {
+      const res = await fetch(`/api/bookmarks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: cleanLabel }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success(cleanLabel ? "Bookmark renamed" : "Bookmark name cleared");
+    } catch {
+      toast.error("Failed to rename bookmark");
+    }
+  }
+
+  async function handleDeleteBookmark(id: string) {
+    setBookmarks((prev) => prev.filter((b) => b.id !== id));
+    try {
+      const res = await fetch(`/api/bookmarks/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      toast.success("Bookmark removed");
+    } catch {
+      toast.error("Failed to remove bookmark");
+    }
+  }
+
+  function handleOpenNewNote() {
+    if (live.current.playing) {
+      player.ref.current?.pause();
+    }
+    setEditingNote(null);
+    setPendingNoteSec(Math.floor(globalSec));
+    setPendingNoteChapter(currentChapter?.title ?? null);
+    setNoteEditorOpen(true);
+  }
+
+  function handleOpenEditNote(note: AudiobookNote) {
+    setEditingNote(note);
+    setPendingNoteSec(Math.floor(note.timestampSec ?? 0));
+    setPendingNoteChapter(note.chapterTitle ?? null);
+    setNotesDrawerOpen(false);
+    setNoteEditorOpen(true);
+  }
+
+  async function handleSaveNote(payload: {
+    noteContent: string | null;
+    handwrittenData: string | null;
+    noteMode: NoteMode;
+    colorCode: string;
+  }) {
+    if (editingNote) {
+      const res = await fetch(`/api/annotations/${editingNote.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        toast.error("Failed to update note");
+        return;
+      }
+      const data = await res.json();
+      setNotes((prev) => prev.map((n) => (n.id === editingNote.id ? data.annotation : n)));
+      toast.success("Note updated");
+      return;
+    }
+
+    const res = await fetch("/api/annotations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        audiobookId: audiobook.id,
+        timestampSec: pendingNoteSec,
+        chapterTitle: pendingNoteChapter,
+        ...payload,
+      }),
+    });
+    if (!res.ok) {
+      toast.error("Failed to save note");
+      return;
+    }
+    const data = await res.json();
+    setNotes((prev) =>
+      [...prev, data.annotation].sort((a, b) => (a.timestampSec ?? 0) - (b.timestampSec ?? 0))
+    );
+    toast.success(`Note saved at ${formatDuration(pendingNoteSec)}`);
+  }
+
+  async function handleDeleteNote(id: string) {
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+    try {
+      const res = await fetch(`/api/annotations/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      toast.success("Note deleted");
+    } catch {
+      toast.error("Failed to delete note");
+    }
+  }
+
+  const totalSavedCount = notes.length + bookmarks.length;
+  const noteEditorHeaderText = editingNote
+    ? editingNote.highlightedText
+    : pendingNoteChapter
+      ? `${pendingNoteChapter} · ${formatDuration(pendingNoteSec)}`
+      : formatDuration(pendingNoteSec);
+
   return (
     <div className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden px-4 py-6">
       {/* Ambient backdrop (blurred cover art or layered mesh glow) */}
@@ -690,6 +944,239 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
           </div>
         </div>
 
+        <div dir="ltr" className="grid w-full grid-cols-3 items-center gap-2 border-t pt-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 text-xs"
+            onClick={handleAddBookmark}
+            disabled={savingBookmark}
+          >
+            <Bookmark className="h-4 w-4" />
+            Bookmark
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 text-xs"
+            onClick={handleOpenNewNote}
+          >
+            <NotebookPen className="h-4 w-4" />
+            Add Note
+          </Button>
+          <Drawer open={notesDrawerOpen} onOpenChange={setNotesDrawerOpen}>
+            <DrawerTrigger asChild>
+              <Button variant="ghost" size="sm" className="gap-1.5 text-xs">
+                <StickyNote className="h-4 w-4" />
+                Saved{totalSavedCount > 0 ? ` (${totalSavedCount})` : ""}
+              </Button>
+            </DrawerTrigger>
+            <DrawerContent className="flex max-h-[80dvh] flex-col">
+              <DrawerHeader className="shrink-0">
+                <DrawerTitle>Notes &amp; Bookmarks</DrawerTitle>
+              </DrawerHeader>
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
+                <Tabs
+                  value={notesDrawerTab}
+                  onValueChange={(v) => setNotesDrawerTab(v as "notes" | "bookmarks")}
+                >
+                  <TabsList className="mb-3 grid w-full grid-cols-2">
+                    <TabsTrigger value="notes" className="gap-1.5">
+                      <StickyNote className="h-3.5 w-3.5" />
+                      Notes ({notes.length})
+                    </TabsTrigger>
+                    <TabsTrigger value="bookmarks" className="gap-1.5">
+                      <Bookmark className="h-3.5 w-3.5" />
+                      Bookmarks ({bookmarks.length})
+                    </TabsTrigger>
+                  </TabsList>
+
+                  <TabsContent value="notes" className="space-y-2">
+                    {notes.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-muted-foreground">
+                        No notes yet. Tap &ldquo;Add Note&rdquo; to capture a thought at the current second.
+                      </p>
+                    ) : (
+                      notes.map((n) => {
+                        const colorHex =
+                          highlightColors.find((c) => c.id === n.colorCode)?.hex || "#fde047";
+                        return (
+                          <div
+                            key={n.id}
+                            className="rounded-xl border bg-card/80 p-3 text-start transition-colors hover:bg-accent/40"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  seekGlobal(n.timestampSec ?? 0, true);
+                                  setNotesDrawerOpen(false);
+                                }}
+                                className="flex min-w-0 flex-1 items-center gap-2 text-start"
+                              >
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: colorHex }}
+                                />
+                                <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-primary">
+                                  {formatDuration(n.timestampSec ?? 0)}
+                                </span>
+                                {n.chapterTitle && (
+                                  <span className="truncate text-xs text-muted-foreground">
+                                    {n.chapterTitle}
+                                  </span>
+                                )}
+                              </button>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  onClick={() => handleOpenEditNote(n)}
+                                  aria-label="Edit note"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                  onClick={() => handleDeleteNote(n.id)}
+                                  aria-label="Delete note"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
+                            </div>
+                            {n.noteContent && (
+                              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed" dir="auto">
+                                {n.noteContent}
+                              </p>
+                            )}
+                            {n.handwrittenData && (
+                              <div className="mt-2">
+                                <HandwritingPreview data={n.handwrittenData} />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="bookmarks" className="space-y-2">
+                    {bookmarks.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-muted-foreground">
+                        No bookmarks yet. Tap &ldquo;Bookmark&rdquo; to mark the current second.
+                      </p>
+                    ) : (
+                      bookmarks.map((b) => {
+                        const isEditing = editingBookmarkId === b.id;
+                        return (
+                          <div
+                            key={b.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border bg-card/80 px-3 py-2.5 transition-colors hover:bg-accent/40"
+                          >
+                            {isEditing ? (
+                              <form
+                                className="flex min-w-0 flex-1 items-center gap-1.5"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  handleRenameBookmark(b.id, editingBookmarkLabel);
+                                }}
+                              >
+                                <Input
+                                  value={editingBookmarkLabel}
+                                  onChange={(e) => setEditingBookmarkLabel(e.target.value)}
+                                  placeholder={b.chapterTitle || "Bookmark name..."}
+                                  className="h-8 text-xs"
+                                  dir="auto"
+                                  autoFocus
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") setEditingBookmarkId(null);
+                                  }}
+                                />
+                                <Button
+                                  type="submit"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 shrink-0 text-primary"
+                                  aria-label="Save name"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 shrink-0 text-muted-foreground"
+                                  onClick={() => setEditingBookmarkId(null)}
+                                  aria-label="Cancel"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </Button>
+                              </form>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    seekGlobal(b.timestampSec ?? 0, true);
+                                    setNotesDrawerOpen(false);
+                                  }}
+                                  className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
+                                >
+                                  <Bookmark className="h-4 w-4 shrink-0 text-primary" />
+                                  <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs font-medium tabular-nums text-primary">
+                                    {formatDuration(b.timestampSec ?? 0)}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-xs font-medium" dir="auto">
+                                      {b.label || b.chapterTitle || `${Math.round(b.progressPercentage)}%`}
+                                    </p>
+                                    {b.label && b.chapterTitle && (
+                                      <p className="truncate text-[11px] text-muted-foreground" dir="auto">
+                                        {b.chapterTitle}
+                                      </p>
+                                    )}
+                                  </div>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-0.5">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-muted-foreground hover:text-primary"
+                                    onClick={() => {
+                                      setEditingBookmarkId(b.id);
+                                      setEditingBookmarkLabel(b.label || "");
+                                    }}
+                                    aria-label="Rename bookmark"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                    onClick={() => handleDeleteBookmark(b.id)}
+                                    aria-label="Delete bookmark"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </TabsContent>
+                </Tabs>
+              </div>
+            </DrawerContent>
+          </Drawer>
+        </div>
+
         <div dir="ltr" className="w-full space-y-2 border-t pt-4">
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full rounded-full bg-violet-500" style={{ width: `${Math.min(100, pct)}%` }} />
@@ -700,6 +1187,27 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
           </div>
         </div>
       </div>
+
+      <NoteEditorDrawer
+        open={noteEditorOpen}
+        onOpenChange={setNoteEditorOpen}
+        highlightedText={noteEditorHeaderText}
+        initialText={editingNote?.noteContent ?? null}
+        initialHandwriting={editingNote?.handwrittenData ?? null}
+        initialColorCode={editingNote?.colorCode ?? "yellow"}
+        colors={highlightColors}
+        defaultMode={(editingNote?.noteMode as NoteMode) || defaultNoteMode}
+        aiConfig={aiConfig}
+        onSave={handleSaveNote}
+        onDelete={
+          editingNote
+            ? async () => {
+                await handleDeleteNote(editingNote.id);
+                setNoteEditorOpen(false);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }
