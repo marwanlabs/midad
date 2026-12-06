@@ -12,8 +12,8 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
-  Trash2,
 } from "lucide-react";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -309,6 +309,7 @@ function StylesManager({
         return (
           <div
             key={style.id}
+            data-swallow-target
             className={`space-y-2 rounded-xl border p-3 transition-opacity ${
               style.enabled ? "bg-background/60" : "bg-muted/30 opacity-65"
             }`}
@@ -364,15 +365,13 @@ function StylesManager({
                   }
                 />
                 {!style.isPredefined && (
-                  <Button
-                    type="button"
+                  <DeleteSwallowButton
                     variant="ghost"
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => handleDeleteStyle(style.id)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                    iconClassName="h-3.5 w-3.5"
+                    onDelete={() => handleDeleteStyle(style.id)}
+                  />
                 )}
               </div>
             </div>

@@ -9,11 +9,11 @@ import {
   Image as ImageIcon,
   Loader2,
   Search,
-  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import { Input } from "@/components/ui/input";
 import { HandwritingPreview } from "@/components/reader/handwriting-canvas";
 import { QuoteExportDialog } from "@/components/reader/quote-export-dialog";
@@ -288,6 +288,7 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
               return (
                 <div
                   key={ann.id}
+                  data-swallow-target
                   className="flex flex-col justify-between gap-2.5 rounded-2xl border bg-card p-4 shadow-xs"
                   style={{
                     borderInlineStartWidth: "4px",
@@ -349,15 +350,14 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
                           Open
                         </Link>
                       </Button>
-                      <Button
+                      <DeleteSwallowButton
                         size="icon"
                         variant="ghost"
                         className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                        onClick={() => handleDeleteAnnotation(ann.id)}
+                        iconClassName="h-3.5 w-3.5"
+                        onDelete={() => handleDeleteAnnotation(ann.id)}
                         aria-label="Delete highlight"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      />
                     </div>
                   </div>
                 </div>
@@ -378,6 +378,7 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
           {filteredBookmarks.map((bm) => (
             <div
               key={bm.id}
+              data-swallow-target
               className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-4 shadow-xs"
             >
               <Link
@@ -400,15 +401,13 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
                   <span>{new Date(bm.createdAt).toLocaleDateString()}</span>
                 </div>
               </Link>
-              <Button
+              <DeleteSwallowButton
                 size="icon"
                 variant="ghost"
                 className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                onClick={() => handleDeleteBookmark(bm.id)}
+                onDelete={() => handleDeleteBookmark(bm.id)}
                 aria-label="Delete bookmark"
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
+              />
             </div>
           ))}
         </div>

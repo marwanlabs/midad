@@ -11,13 +11,13 @@ import {
   Plus,
   Search,
   Sparkles,
-  Trash2,
   UserPen,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { ExportDialog } from "@/components/export-dialog";
 import { Button } from "@/components/ui/button";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import {
   Dialog,
   DialogContent,
@@ -342,6 +342,7 @@ export default function VocabularyPage() {
               return (
                 <div
                   key={item.id}
+                  data-swallow-target
                   className={`rounded-2xl border bg-card p-4 transition-opacity ${
                     item.mastered ? "opacity-70" : ""
                   }`}
@@ -428,15 +429,13 @@ export default function VocabularyPage() {
                           <Circle className="h-5 w-5 text-muted-foreground" />
                         )}
                       </Button>
-                      <Button
+                      <DeleteSwallowButton
                         variant="ghost"
                         size="icon"
-                        onClick={() => deleteItem(item.id)}
+                        onDelete={() => deleteItem(item.id)}
                         title="Delete word"
                         className="text-muted-foreground hover:text-destructive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      />
                     </div>
                   </div>
                 </div>

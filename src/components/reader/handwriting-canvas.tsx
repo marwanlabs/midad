@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eraser, PenTool, Redo2, Trash2, Undo2 } from "lucide-react";
+import { Eraser, PenTool, Redo2, Undo2 } from "lucide-react";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import { Button } from "@/components/ui/button";
 
 interface StrokePoint {
@@ -359,17 +360,15 @@ export function HandwritingCanvas({
           >
             <Redo2 className="h-3.5 w-3.5" />
           </Button>
-          <Button
-            type="button"
+          <DeleteSwallowButton
             size="icon"
             variant="ghost"
             className="h-7 w-7 text-muted-foreground hover:text-destructive"
+            iconClassName="h-3.5 w-3.5"
             disabled={strokes.length === 0}
-            onClick={handleClear}
+            onDelete={handleClear}
             title="Clear canvas"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
+          />
         </div>
       </div>
 

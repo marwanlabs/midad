@@ -9,12 +9,12 @@ import {
   Mic,
   PenTool,
   Square,
-  Trash2,
   Type,
   Wand2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import {
   Drawer,
   DrawerContent,
@@ -299,19 +299,17 @@ export function NoteEditorDrawer({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-1.5">
               {onDelete && (
-                <Button
-                  type="button"
+                <DeleteSwallowButton
                   variant="ghost"
                   size="sm"
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  onClick={async () => {
+                  onDelete={async () => {
                     await onDelete();
                     onOpenChange(false);
                   }}
                 >
-                  <Trash2 className="h-4 w-4" />
                   Delete
-                </Button>
+                </DeleteSwallowButton>
               )}
               {onExportQuote && (
                 <Button

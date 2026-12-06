@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookA, Check, Download, FolderOpen, Loader2, Trash2, Upload } from "lucide-react";
+import { BookA, Check, Download, FolderOpen, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import {
   Dialog,
   DialogContent,
@@ -193,6 +194,7 @@ export function DictionaryManagerDialog({ trigger }: { trigger?: React.ReactNode
             {catalog.map((item) => (
               <div
                 key={item.id}
+                data-swallow-target
                 className="flex items-start justify-between gap-3 rounded-xl border bg-card p-3"
               >
                 <div className="min-w-0 flex-1">
@@ -217,20 +219,14 @@ export function DictionaryManagerDialog({ trigger }: { trigger?: React.ReactNode
                         <Check className="h-3.5 w-3.5" />
                         Installed
                       </span>
-                      <Button
+                      <DeleteSwallowButton
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-muted-foreground hover:text-destructive"
                         disabled={busyId === item.id}
-                        onClick={() => handleRemove(item)}
+                        onDelete={() => handleRemove(item)}
                         title="Remove dictionary"
-                      >
-                        {busyId === item.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-4 w-4" />
-                        )}
-                      </Button>
+                      />
                     </div>
                   ) : (
                     <Button

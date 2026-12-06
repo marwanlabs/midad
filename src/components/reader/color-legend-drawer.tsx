@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { Check, Pencil, Plus, RotateCcw, Sparkles, X } from "lucide-react";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -259,6 +260,7 @@ export function ColorLegendDrawer({
               return (
                 <div
                   key={color.id}
+                  data-swallow-target
                   className="rounded-xl border bg-card/70 p-3 transition-colors"
                 >
                   {isEditing ? (
@@ -378,15 +380,14 @@ export function ColorLegendDrawer({
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
                         {!color.isDefault && (
-                          <Button
+                          <DeleteSwallowButton
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleDeleteCustomColor(color)}
+                            iconClassName="h-3.5 w-3.5"
+                            onDelete={() => handleDeleteCustomColor(color)}
                             aria-label={`Delete ${color.name}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          />
                         )}
                       </div>
                     </div>

@@ -14,9 +14,9 @@ import {
   Smartphone,
   Sparkles,
   Tablet,
-  Trash2,
   Volume2,
 } from "lucide-react";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { DictionaryManagerDialog } from "@/components/dictionary-manager-dialog";
@@ -252,6 +252,7 @@ export default function SettingsPage() {
                     return (
                       <div
                         key={item.id}
+                        data-swallow-target
                         className="flex items-center justify-between gap-3 rounded-xl border bg-background/60 px-3 py-2.5"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
@@ -288,15 +289,14 @@ export default function SettingsPage() {
                         </div>
 
                         {!isCurrent && (
-                          <Button
+                          <DeleteSwallowButton
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                            onClick={() => handleRemoveDevice(item.id, item.name)}
+                            iconClassName="h-3.5 w-3.5"
+                            onDelete={() => handleRemoveDevice(item.id, item.name)}
                             aria-label={`Remove ${item.name}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          />
                         )}
                       </div>
                     );
@@ -531,6 +531,7 @@ export default function SettingsPage() {
             {readerSettings.highlightColors.map((color) => (
               <div
                 key={color.id}
+                data-swallow-target
                 className="flex flex-col gap-2 rounded-xl border bg-background/60 p-3 sm:flex-row sm:items-center"
               >
                 <div className="flex items-center gap-2.5 sm:w-40">
@@ -551,15 +552,14 @@ export default function SettingsPage() {
                   className="flex-1 text-xs"
                 />
                 {!color.isDefault && (
-                  <Button
+                  <DeleteSwallowButton
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                    onClick={() => handleRemoveGlobalColor(color.id)}
+                    iconClassName="h-3.5 w-3.5"
+                    onDelete={() => handleRemoveGlobalColor(color.id)}
                     aria-label={`Remove ${color.name}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  />
                 )}
               </div>
             ))}
