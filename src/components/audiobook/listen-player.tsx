@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   Bookmark,
@@ -17,6 +18,7 @@ import {
   RotateCw,
   SkipBack,
   SkipForward,
+  Sparkles,
   StickyNote,
   Trash2,
   X,
@@ -25,13 +27,19 @@ import { toast } from "sonner";
 import {
   AudioPlayerButton,
   AudioPlayerDuration,
-  AudioPlayerProgress,
   AudioPlayerProvider,
   AudioPlayerSpeed,
   AudioPlayerTime,
   useAudioPlayer,
   useAudioPlayerTime,
 } from "@/components/ui/audio-player";
+import { AudioScrubber } from "@/components/ui/waveform";
+import { LiveWaveform } from "@/components/ui/live-waveform";
+import { useAudioAnalyser } from "@/hooks/use-audio-analyser";
+
+const Orb = dynamic(() => import("@/components/ui/orb").then((m) => m.Orb), {
+  ssr: false,
+});
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -131,6 +139,26 @@ const SPEEDS = [0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5] as const;
 const SKIP_BACK_SEC = 15;
 const SKIP_FWD_SEC = 30;
 const SLEEP_OPTIONS = [15, 30, 45, 60];
+const AMBIENT_ORB_KEY = "maktaba-ambient-orb";
+
+function buildTrackWaveformData(seedStr: string, count = 72): number[] {
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const bars: number[] = [];
+  for (let i = 0; i < count; i++) {
+    h ^= h << 13;
+    h ^= h >>> 17;
+    h ^= h << 5;
+    const rand = ((h >>> 0) % 1000) / 1000;
+    // Shape with gentle speech-like phrase envelopes
+    const phrase = 0.65 + 0.35 * Math.sin((i / count) * Math.PI * 6 + rand);
+    bars.push(Math.max(0.14, Math.min(0.95, (0.22 + rand * 0.68) * phrase)));
+  }
+  return bars;
+}
 
 function localKey(id: string) {
   return `maktaba-listen-${id}`;
@@ -190,6 +218,39 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
 
   const currentIndex = player.activeItem?.data?.index ?? 0;
   const currentTrack = tracks.find((t) => t.index === currentIndex) ?? tracks[0];
+  const { analyser, getOutputVolume } = useAudioAnalyser(player.ref, player.isPlaying);
+
+  const [ambientOrbEnabled, setAmbientOrbEnabled] = useState(true);
+  useEffect(() => {
+    try {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const saved = localStorage.getItem(AMBIENT_ORB_KEY);
+      if (saved !== null) {
+        setAmbientOrbEnabled(saved === "1");
+      } else if (reduced) {
+        setAmbientOrbEnabled(false);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleAmbientOrb = useCallback(() => {
+    setAmbientOrbEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(AMBIENT_ORB_KEY, next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const trackWaveformData = useMemo(
+    () => buildTrackWaveformData(`${audiobook.id}:${currentTrack?.id ?? 0}`, 72),
+    [audiobook.id, currentTrack?.id]
+  );
   const globalSec = (currentTrack?.startOffsetSec ?? 0) + (Number.isFinite(time) ? time : 0);
   const remaining = Math.max(0, audiobook.totalDurationSec - globalSec);
   const pct = audiobook.totalDurationSec > 0 ? (globalSec / audiobook.totalDurationSec) * 100 : 0;
@@ -772,7 +833,7 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
 
   return (
     <div className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden px-4 py-6">
-      {/* Ambient backdrop (blurred cover art or layered mesh glow) */}
+      {/* Ambient backdrop (blurred cover art or layered mesh glow + audio-reactive ElevenLabs Orb) */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         {audiobook.hasCover ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -788,7 +849,24 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
             <div className="absolute left-1/2 top-1/2 h-[24rem] w-[24rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-500/15 blur-3xl" />
           </>
         )}
-        <div className="absolute inset-0 bg-gradient-to-b from-background/40 via-background/60 to-background/85" />
+        {ambientOrbEnabled && (
+          <div className="absolute inset-0 flex items-center justify-center opacity-70 transition-opacity duration-500">
+            <div className="h-[520px] w-[520px] sm:h-[660px] sm:w-[660px]">
+              <Orb
+                colors={["#8b5cf6", "#38bdf8"]}
+                agentState={
+                  player.isPlaying
+                    ? "talking"
+                    : player.isBuffering
+                      ? "thinking"
+                      : null
+                }
+                getOutputVolume={getOutputVolume}
+              />
+            </div>
+          </div>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-background/35 via-background/55 to-background/85" />
       </div>
 
       <div className="flex w-full max-w-md flex-col gap-6 rounded-3xl border border-border/60 bg-card/70 p-6 shadow-2xl backdrop-blur-xl">
@@ -798,14 +876,26 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
               <ChevronLeft className="h-5 w-5" />
             </Link>
           </Button>
-          {audiobook.linkedBook && (
-            <Button asChild variant="ghost" size="sm" className="-me-2 gap-1.5 text-xs">
-              <Link href={`/read/${audiobook.linkedBook.id}`}>
-                <BookOpen className="h-4 w-4" />
-                Read the book
-              </Link>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleAmbientOrb}
+              aria-label={ambientOrbEnabled ? "Disable ambient visualizer" : "Enable ambient visualizer"}
+              title={ambientOrbEnabled ? "Disable ambient visualizer" : "Enable ambient visualizer"}
+              className={ambientOrbEnabled ? "text-primary" : "text-muted-foreground"}
+            >
+              <Sparkles className="h-4 w-4" />
             </Button>
-          )}
+            {audiobook.linkedBook && (
+              <Button asChild variant="ghost" size="sm" className="-me-2 gap-1.5 text-xs">
+                <Link href={`/read/${audiobook.linkedBook.id}`}>
+                  <BookOpen className="h-4 w-4" />
+                  Read the book
+                </Link>
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col items-center gap-4">
@@ -837,14 +927,46 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
           </div>
         </div>
 
-        <div dir="ltr" className="w-full space-y-2">
-          <AudioPlayerProgress
-            className="w-full"
-            onValueCommit={() => saveProgress()}
-          />
-          <div className="flex items-center justify-between text-xs">
-            <AudioPlayerTime />
-            <AudioPlayerDuration />
+        <div dir="ltr" className="w-full space-y-3">
+          <div className="rounded-xl border border-border/40 bg-background/35 px-3 py-1.5">
+            <LiveWaveform
+              active={player.isPlaying}
+              processing={player.isBuffering}
+              externalAnalyser={analyser}
+              mode="static"
+              fadeEdges
+              height={34}
+              barWidth={3}
+              barGap={2}
+              barRadius={1.5}
+              sensitivity={1.4}
+              className="w-full"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <AudioScrubber
+              data={trackWaveformData}
+              currentTime={Number.isFinite(time) ? time : 0}
+              duration={
+                player.duration && Number.isFinite(player.duration)
+                  ? player.duration
+                  : currentTrack?.durationSec ?? 0
+              }
+              onSeek={(nextTime) => {
+                player.seek(nextTime);
+                saveProgress();
+              }}
+              height={40}
+              barWidth={3}
+              barGap={2}
+              barRadius={1.5}
+              showHandle
+              className="w-full"
+            />
+            <div className="flex items-center justify-between text-xs">
+              <AudioPlayerTime />
+              <AudioPlayerDuration />
+            </div>
           </div>
         </div>
 
