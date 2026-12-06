@@ -4,11 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Bookmark,
+  Check,
   ExternalLink,
+  Headphones,
   Highlighter,
   Image as ImageIcon,
   Loader2,
+  Pencil,
   Search,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -26,26 +30,35 @@ import {
   type HighlightColorDef,
 } from "@/lib/reader-config";
 
+import { formatDuration } from "@/lib/audiobook-position";
+
 interface GlobalAnnotation {
   id: string;
-  bookId: string;
-  cfiRange: string;
+  bookId: string | null;
+  audiobookId?: string | null;
+  cfiRange: string | null;
+  timestampSec?: number | null;
   highlightedText: string;
   noteContent: string | null;
   handwrittenData: string | null;
   colorCode: string | null;
   createdAt: string;
-  book: { id: string; title: string; author?: string | null };
+  book: { id: string; title: string; author?: string | null } | null;
+  audiobook?: { id: string; title: string; author?: string | null } | null;
 }
 
 interface GlobalBookmark {
   id: string;
-  bookId: string;
-  cfi: string;
+  bookId: string | null;
+  audiobookId?: string | null;
+  cfi: string | null;
+  timestampSec?: number | null;
+  label?: string | null;
   chapterTitle: string | null;
   progressPercentage: number;
   createdAt: string;
-  book: { id: string; title: string; author?: string | null };
+  book: { id: string; title: string; author?: string | null } | null;
+  audiobook?: { id: string; title: string; author?: string | null } | null;
 }
 
 interface HomeGlobalNotesProps {
@@ -59,6 +72,8 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
   const [loading, setLoading] = useState(true);
 
   const [query, setQuery] = useState("");
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [editingBookmarkLabel, setEditingBookmarkLabel] = useState("");
   const [bookFilter, setBookFilter] = useState<string>("all");
   const [colorFilter, setColorFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "book" | "extra">("newest");
@@ -100,7 +115,8 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
     const map = new Map<string, string>();
     const list = mode === "highlights" ? annotations : bookmarks;
     for (const item of list) {
-      if (item.book?.id) map.set(item.book.id, item.book.title);
+      if (item.book?.id) map.set(`book:${item.book.id}`, item.book.title);
+      else if (item.audiobook?.id) map.set(`audio:${item.audiobook.id}`, `🎧 ${item.audiobook.title}`);
     }
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [mode, annotations, bookmarks]);
@@ -109,14 +125,16 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
     const q = query.trim().toLowerCase();
     return [...annotations]
       .filter((a) => {
-        if (bookFilter !== "all" && a.bookId !== bookFilter) return false;
+        const sourceKey = a.bookId ? `book:${a.bookId}` : a.audiobookId ? `audio:${a.audiobookId}` : "";
+        if (bookFilter !== "all" && sourceKey !== bookFilter) return false;
         if (colorFilter !== "all" && (a.colorCode || "yellow") !== colorFilter)
           return false;
         if (!q) return true;
+        const sourceTitle = a.book?.title ?? a.audiobook?.title ?? "";
         return (
           a.highlightedText.toLowerCase().includes(q) ||
           (a.noteContent || "").toLowerCase().includes(q) ||
-          a.book.title.toLowerCase().includes(q)
+          sourceTitle.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -124,7 +142,9 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
           return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
         }
         if (sortBy === "book") {
-          return a.book.title.localeCompare(b.book.title);
+          const titleA = a.book?.title ?? a.audiobook?.title ?? "";
+          const titleB = b.book?.title ?? b.audiobook?.title ?? "";
+          return titleA.localeCompare(titleB);
         }
         if (sortBy === "extra") {
           return (a.colorCode || "yellow").localeCompare(b.colorCode || "yellow");
@@ -137,11 +157,14 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
     const q = query.trim().toLowerCase();
     return [...bookmarks]
       .filter((b) => {
-        if (bookFilter !== "all" && b.bookId !== bookFilter) return false;
+        const sourceKey = b.bookId ? `book:${b.bookId}` : b.audiobookId ? `audio:${b.audiobookId}` : "";
+        if (bookFilter !== "all" && sourceKey !== bookFilter) return false;
         if (!q) return true;
+        const sourceTitle = b.book?.title ?? b.audiobook?.title ?? "";
         return (
+          (b.label || "").toLowerCase().includes(q) ||
           (b.chapterTitle || "").toLowerCase().includes(q) ||
-          b.book.title.toLowerCase().includes(q)
+          sourceTitle.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -149,7 +172,9 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
           return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
         }
         if (sortBy === "book") {
-          return a.book.title.localeCompare(b.book.title);
+          const titleA = a.book?.title ?? a.audiobook?.title ?? "";
+          const titleB = b.book?.title ?? b.audiobook?.title ?? "";
+          return titleA.localeCompare(titleB);
         }
         if (sortBy === "extra") {
           return b.progressPercentage - a.progressPercentage;
@@ -177,6 +202,25 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
       toast.success("Bookmark removed");
     } catch {
       toast.error("Failed to remove bookmark");
+    }
+  }
+
+  async function handleRenameBookmark(id: string, rawLabel: string) {
+    const cleanLabel = rawLabel.trim() || null;
+    setBookmarks((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, label: cleanLabel } : b))
+    );
+    setEditingBookmarkId(null);
+    try {
+      const res = await fetch(`/api/bookmarks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: cleanLabel }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success(cleanLabel ? "Bookmark renamed" : "Bookmark name cleared");
+    } catch {
+      toast.error("Failed to rename bookmark");
     }
   }
 
@@ -285,6 +329,12 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
           <div className="grid gap-3 sm:grid-cols-2">
             {filteredHighlights.map((ann) => {
               const colorInfo = resolveColorLabel(ann.colorCode, colors);
+              const isAudio = Boolean(ann.audiobookId);
+              const sourceTitle = ann.book?.title ?? ann.audiobook?.title ?? "Untitled";
+              const sourceAuthor = ann.book?.author ?? ann.audiobook?.author ?? null;
+              const openHref = isAudio
+                ? `/listen/${ann.audiobookId}?t=${Math.floor(ann.timestampSec ?? 0)}`
+                : `/read/${ann.bookId}?cfi=${encodeURIComponent(ann.cfiRange || "")}`;
               return (
                 <div
                   key={ann.id}
@@ -297,15 +347,16 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <Badge variant="secondary" className="max-w-[70%] truncate text-[10px]">
-                        {ann.book.title}
+                      <Badge variant="secondary" className="max-w-[70%] gap-1 truncate text-[10px]">
+                        {isAudio && <Headphones className="h-3 w-3 shrink-0" />}
+                        <span className="truncate">{sourceTitle}</span>
                       </Badge>
                       <span className="text-[10px] text-muted-foreground">
                         {new Date(ann.createdAt).toLocaleDateString()}
                       </span>
                     </div>
                     <p className="text-sm leading-relaxed" dir="auto">
-                      &ldquo;{ann.highlightedText}&rdquo;
+                      {isAudio ? ann.highlightedText : <>&ldquo;{ann.highlightedText}&rdquo;</>}
                     </p>
                     {ann.noteContent && (
                       <p className="rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs text-primary" dir="auto">
@@ -333,9 +384,9 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
                         title="Export quote as PNG"
                         onClick={() =>
                           setQuoteExportTarget({
-                            text: ann.highlightedText,
-                            bookTitle: ann.book.title,
-                            bookAuthor: ann.book.author ?? null,
+                            text: isAudio && ann.noteContent ? ann.noteContent : ann.highlightedText,
+                            bookTitle: sourceTitle,
+                            bookAuthor: sourceAuthor,
                             hex: colorInfo.hex,
                           })
                         }
@@ -343,9 +394,7 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
                         <ImageIcon className="h-3.5 w-3.5" />
                       </Button>
                       <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs">
-                        <Link
-                          href={`/read/${ann.bookId}?cfi=${encodeURIComponent(ann.cfiRange)}`}
-                        >
+                        <Link href={openHref}>
                           <ExternalLink className="h-3.5 w-3.5" />
                           Open
                         </Link>
@@ -375,41 +424,113 @@ export function HomeGlobalNotes({ mode }: HomeGlobalNotesProps) {
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredBookmarks.map((bm) => (
-            <div
-              key={bm.id}
-              data-swallow-target
-              className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-4 shadow-xs"
-            >
-              <Link
-                href={`/read/${bm.bookId}?cfi=${encodeURIComponent(bm.cfi)}`}
-                className="min-w-0 flex-1 space-y-1"
+          {filteredBookmarks.map((bm) => {
+            const isAudio = Boolean(bm.audiobookId);
+            const sourceTitle = bm.book?.title ?? bm.audiobook?.title ?? "Untitled";
+            const openHref = isAudio
+              ? `/listen/${bm.audiobookId}?t=${Math.floor(bm.timestampSec ?? 0)}`
+              : `/read/${bm.bookId}?cfi=${encodeURIComponent(bm.cfi || "")}`;
+            const isEditing = editingBookmarkId === bm.id;
+            return (
+              <div
+                key={bm.id}
+                data-swallow-target
+                className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-4 shadow-xs"
               >
-                <div className="flex items-center gap-1.5">
-                  <Bookmark className="h-4 w-4 shrink-0 fill-amber-500 text-amber-500" />
-                  <span className="truncate text-sm font-semibold" dir="auto">
-                    {bm.chapterTitle || "Bookmarked Page"}
-                  </span>
-                </div>
-                <p className="truncate text-xs text-muted-foreground" dir="auto">
-                  {bm.book.title}
-                </p>
-                <div className="flex items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
-                  <Badge variant="secondary" className="text-[10px] tabular-nums">
-                    {Math.round(bm.progressPercentage)}%
-                  </Badge>
-                  <span>{new Date(bm.createdAt).toLocaleDateString()}</span>
-                </div>
-              </Link>
-              <DeleteSwallowButton
-                size="icon"
-                variant="ghost"
-                className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                onDelete={() => handleDeleteBookmark(bm.id)}
-                aria-label="Delete bookmark"
-              />
-            </div>
-          ))}
+                {isEditing ? (
+                  <form
+                    className="flex min-w-0 flex-1 items-center gap-1.5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleRenameBookmark(bm.id, editingBookmarkLabel);
+                    }}
+                  >
+                    <Input
+                      value={editingBookmarkLabel}
+                      onChange={(e) => setEditingBookmarkLabel(e.target.value)}
+                      placeholder={bm.chapterTitle || "Bookmark name..."}
+                      className="h-8 text-xs"
+                      dir="auto"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setEditingBookmarkId(null);
+                      }}
+                    />
+                    <Button
+                      type="submit"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-primary"
+                      aria-label="Save name"
+                    >
+                      <Check className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-muted-foreground"
+                      onClick={() => setEditingBookmarkId(null)}
+                      aria-label="Cancel"
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </form>
+                ) : (
+                  <>
+                    <Link href={openHref} className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <Bookmark className="h-4 w-4 shrink-0 fill-amber-500 text-amber-500" />
+                        <span className="truncate text-sm font-semibold" dir="auto">
+                          {bm.label || bm.chapterTitle || (isAudio ? "Audio Bookmark" : "Bookmarked Page")}
+                        </span>
+                      </div>
+                      <p className="flex items-center gap-1 truncate text-xs text-muted-foreground" dir="auto">
+                        {isAudio && <Headphones className="h-3 w-3 shrink-0" />}
+                        <span className="truncate">{sourceTitle}</span>
+                        {bm.label && bm.chapterTitle && (
+                          <span className="truncate opacity-75">· {bm.chapterTitle}</span>
+                        )}
+                      </p>
+                      <div className="flex items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                        {isAudio && bm.timestampSec != null ? (
+                          <Badge variant="secondary" className="text-[10px] tabular-nums">
+                            {formatDuration(bm.timestampSec)}
+                          </Badge>
+                        ) : (
+                          <Badge variant="secondary" className="text-[10px] tabular-nums">
+                            {Math.round(bm.progressPercentage)}%
+                          </Badge>
+                        )}
+                        <span>{new Date(bm.createdAt).toLocaleDateString()}</span>
+                      </div>
+                    </Link>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 text-muted-foreground hover:text-primary"
+                        onClick={() => {
+                          setEditingBookmarkId(bm.id);
+                          setEditingBookmarkLabel(bm.label || "");
+                        }}
+                        aria-label="Rename bookmark"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <DeleteSwallowButton
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                        onDelete={() => handleDeleteBookmark(bm.id)}
+                        aria-label="Delete bookmark"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 

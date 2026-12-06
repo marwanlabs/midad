@@ -190,6 +190,7 @@ interface LocalSearchHit {
 interface BookmarkRecord {
   id: string;
   cfi: string;
+  label?: string | null;
   chapterTitle: string | null;
   progressPercentage: number;
   createdAt: string;
@@ -477,6 +478,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const [toc, setToc] = useState<NavItem[]>([]);
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
   const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
+  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
+  const [editingBookmarkLabel, setEditingBookmarkLabel] = useState("");
   const [highlightFilter, setHighlightFilter] = useState<string>("all");
   const [highlightSort, setHighlightSort] = useState<"newest" | "oldest" | "color">("newest");
   const [progressPct, setProgressPct] = useState(0);
@@ -2056,9 +2059,38 @@ export function EpubReader({ bookId }: { bookId: string }) {
       if (!res.ok) throw new Error();
       const data = await res.json();
       setBookmarks((prev) => [data.bookmark, ...prev]);
-      toast.success("Page bookmarked");
+      toast.success("Page bookmarked", {
+        action: {
+          label: "Name it",
+          onClick: () => {
+            setTocTab("bookmarks");
+            setTocOpen(true);
+            setEditingBookmarkId(data.bookmark.id);
+            setEditingBookmarkLabel(data.bookmark.label || "");
+          },
+        },
+      });
     } catch {
       toast.error("Failed to save bookmark");
+    }
+  }
+
+  async function handleRenameBookmark(id: string, rawLabel: string) {
+    const cleanLabel = rawLabel.trim() || null;
+    setBookmarks((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, label: cleanLabel } : b))
+    );
+    setEditingBookmarkId(null);
+    try {
+      const res = await fetch(`/api/bookmarks/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: cleanLabel }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success(cleanLabel ? "Bookmark renamed" : "Bookmark name cleared");
+    } catch {
+      toast.error("Failed to rename bookmark");
     }
   }
 
@@ -2938,41 +2970,108 @@ export function EpubReader({ bookId }: { bookId: string }) {
               </div>
             ) : (
               <div className="space-y-2">
-                {bookmarks.map((bm) => (
-                  <div
-                    key={bm.id}
-                    data-swallow-target
-                    className="flex items-center justify-between gap-2 rounded-xl border p-3"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        renditionRef.current?.display(bm.cfi);
-                        setTocOpen(false);
-                      }}
-                      className="min-w-0 flex-1 text-start"
+                {bookmarks.map((bm) => {
+                  const isEditing = editingBookmarkId === bm.id;
+                  return (
+                    <div
+                      key={bm.id}
+                      data-swallow-target
+                      className="flex items-center justify-between gap-2 rounded-xl border p-3"
                     >
-                      <div className="flex items-center gap-2">
-                        <Bookmark className="h-4 w-4 shrink-0 fill-amber-500 text-amber-500" />
-                        <span className="truncate text-sm font-medium" dir="auto">
-                          {bm.chapterTitle || "Bookmarked Page"}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                        <Badge variant="secondary" className="text-[10px]">
-                          {Math.round(bm.progressPercentage)}%
-                        </Badge>
-                        <span>{new Date(bm.createdAt).toLocaleDateString()}</span>
-                      </div>
-                    </button>
-                    <DeleteSwallowButton
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                      onDelete={() => handleDeleteBookmark(bm.id)}
-                    />
-                  </div>
-                ))}
+                      {isEditing ? (
+                        <form
+                          className="flex min-w-0 flex-1 items-center gap-1.5"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleRenameBookmark(bm.id, editingBookmarkLabel);
+                          }}
+                        >
+                          <Input
+                            value={editingBookmarkLabel}
+                            onChange={(e) => setEditingBookmarkLabel(e.target.value)}
+                            placeholder={bm.chapterTitle || "Bookmark name..."}
+                            className="h-8 text-xs"
+                            dir="auto"
+                            autoFocus
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") setEditingBookmarkId(null);
+                            }}
+                          />
+                          <Button
+                            type="submit"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 shrink-0 text-primary"
+                            aria-label="Save name"
+                          >
+                            <Check className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 shrink-0 text-muted-foreground"
+                            onClick={() => setEditingBookmarkId(null)}
+                            aria-label="Cancel"
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </form>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              renditionRef.current?.display(bm.cfi);
+                              setTocOpen(false);
+                            }}
+                            className="min-w-0 flex-1 text-start"
+                          >
+                            <div className="flex items-center gap-2">
+                              <Bookmark className="h-4 w-4 shrink-0 fill-amber-500 text-amber-500" />
+                              <span className="truncate text-sm font-medium" dir="auto">
+                                {bm.label || bm.chapterTitle || "Bookmarked Page"}
+                              </span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                              <Badge variant="secondary" className="text-[10px]">
+                                {Math.round(bm.progressPercentage)}%
+                              </Badge>
+                              {bm.label && bm.chapterTitle && (
+                                <span className="truncate" dir="auto">
+                                  {bm.chapterTitle}
+                                </span>
+                              )}
+                              <span className="shrink-0">
+                                {new Date(bm.createdAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary"
+                              onClick={() => {
+                                setEditingBookmarkId(bm.id);
+                                setEditingBookmarkLabel(bm.label || "");
+                              }}
+                              aria-label="Rename bookmark"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <DeleteSwallowButton
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                              onDelete={() => handleDeleteBookmark(bm.id)}
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
                 {bookmarks.length === 0 && (
                   <p className="py-8 text-center text-sm text-muted-foreground">
                     Tap the Bookmark icon in the top bar to save pages here.
