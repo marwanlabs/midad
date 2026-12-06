@@ -517,61 +517,65 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
   const [chaptersOpen, setChaptersOpen] = useState(false);
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-8 pt-4">
-      <div className="flex items-center justify-between">
-        <Button asChild variant="ghost" size="icon" aria-label="Back to library">
-          <Link href="/">
-            <ChevronLeft className="h-5 w-5" />
-          </Link>
-        </Button>
-        {audiobook.linkedBook && (
-          <Button asChild variant="ghost" size="sm" className="gap-1.5 text-xs">
-            <Link href={`/read/${audiobook.linkedBook.id}`}>
-              <BookOpen className="h-4 w-4" />
-              Read the book
+    <div className="flex min-h-dvh w-full items-center justify-center px-4 py-6">
+      <div className="flex w-full max-w-md flex-col gap-6 rounded-3xl border bg-card/80 p-6 shadow-xl backdrop-blur-sm">
+        <div className="flex items-center justify-between">
+          <Button asChild variant="ghost" size="icon" className="-ms-2" aria-label="Back to library">
+            <Link href="/">
+              <ChevronLeft className="h-5 w-5" />
             </Link>
           </Button>
-        )}
-      </div>
-
-      <div className="mt-4 flex flex-1 flex-col items-center">
-        <div className="aspect-square w-full max-w-[280px] overflow-hidden rounded-3xl bg-gradient-to-br from-violet-500/30 to-sky-500/20 shadow-lg">
-          {audiobook.hasCover ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={`/api/audiobooks/${audiobook.id}/cover`}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center">
-              <Headphones className="h-16 w-16 text-muted-foreground/60" />
-            </div>
+          {audiobook.linkedBook && (
+            <Button asChild variant="ghost" size="sm" className="-me-2 gap-1.5 text-xs">
+              <Link href={`/read/${audiobook.linkedBook.id}`}>
+                <BookOpen className="h-4 w-4" />
+                Read the book
+              </Link>
+            </Button>
           )}
         </div>
 
-        <h1 className="mt-6 text-center text-lg font-semibold leading-snug">{audiobook.title}</h1>
-        {audiobook.author && (
-          <p className="mt-0.5 text-center text-sm text-muted-foreground">{audiobook.author}</p>
-        )}
-        {currentChapter && chapters.length > 1 && (
-          <p className="mt-2 line-clamp-1 text-center text-xs text-primary">
-            {currentChapter.title}
-          </p>
-        )}
+        <div className="flex flex-col items-center gap-4">
+          <div className="aspect-square w-full max-w-[260px] overflow-hidden rounded-2xl bg-gradient-to-br from-violet-500/30 to-sky-500/20 shadow-lg">
+            {audiobook.hasCover ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/audiobooks/${audiobook.id}/cover`}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center">
+                <Headphones className="h-16 w-16 text-muted-foreground/60" />
+              </div>
+            )}
+          </div>
 
-        <div dir="ltr" className="mt-6 w-full space-y-1">
+          <div className="w-full space-y-1 text-center">
+            <h1 className="text-lg font-semibold leading-snug">{audiobook.title}</h1>
+            {audiobook.author && (
+              <p className="text-sm text-muted-foreground">{audiobook.author}</p>
+            )}
+            {currentChapter && chapters.length > 1 && (
+              <p className="line-clamp-1 pt-0.5 text-xs text-primary">
+                {currentChapter.title}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div dir="ltr" className="w-full space-y-2">
           <AudioPlayerProgress
             className="w-full"
             onValueCommit={() => saveProgress()}
           />
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between text-xs">
             <AudioPlayerTime />
             <AudioPlayerDuration />
           </div>
         </div>
 
-        <div dir="ltr" className="mt-2 flex w-full items-center justify-center gap-1.5">
+        <div dir="ltr" className="mx-auto grid w-full max-w-[280px] grid-cols-5 items-center justify-items-center">
           <Button variant="ghost" size="icon" onClick={() => goChapter(-1)} aria-label="Previous chapter">
             <SkipBack className="h-5 w-5" />
           </Button>
@@ -597,77 +601,81 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
           </Button>
         </div>
 
-        <div dir="ltr" className="mt-4 flex w-full items-center justify-between">
-          <div className="flex items-center gap-1">
+        <div dir="ltr" className="grid w-full grid-cols-3 items-center">
+          <div className="-ms-2 flex items-center gap-0.5 justify-self-start">
             <AudioPlayerSpeed speeds={SPEEDS} />
             <span className="text-xs tabular-nums text-muted-foreground">
               {player.playbackRate === 1 ? "1x" : `${player.playbackRate}x`}
             </span>
           </div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="gap-1.5 text-xs" aria-label="Sleep timer">
-                <MoonStar className="h-4 w-4" />
-                {sleepLabel ?? "Sleep"}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="center">
-              {SLEEP_OPTIONS.map((m) => (
-                <DropdownMenuItem key={m} onClick={() => setSleep(m)}>
-                  {m} minutes
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuItem onClick={() => setSleep("track")}>End of track</DropdownMenuItem>
-              {sleepLabel && <DropdownMenuItem onClick={() => setSleep(null)}>Off</DropdownMenuItem>}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="justify-self-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="gap-1.5 text-xs" aria-label="Sleep timer">
+                  <MoonStar className="h-4 w-4" />
+                  {sleepLabel ?? "Sleep"}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="center">
+                {SLEEP_OPTIONS.map((m) => (
+                  <DropdownMenuItem key={m} onClick={() => setSleep(m)}>
+                    {m} minutes
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuItem onClick={() => setSleep("track")}>End of track</DropdownMenuItem>
+                {sleepLabel && <DropdownMenuItem onClick={() => setSleep(null)}>Off</DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
 
-          <Drawer open={chaptersOpen} onOpenChange={setChaptersOpen}>
-            <DrawerTrigger asChild>
-              <Button variant="ghost" size="sm" className="gap-1.5 text-xs">
-                <ListMusic className="h-4 w-4" />
-                Chapters
-              </Button>
-            </DrawerTrigger>
-            <DrawerContent>
-              <DrawerHeader>
-                <DrawerTitle>Chapters</DrawerTitle>
-              </DrawerHeader>
-              <div className="max-h-[60dvh] overflow-y-auto px-2 pb-6">
-                {chapters.map((c) => {
-                  const start =
-                    (tracks.find((t) => t.index === c.trackIndex)?.startOffsetSec ?? 0) + c.startSec;
-                  const active = currentChapter?.index === c.index;
-                  return (
-                    <button
-                      key={c.index}
-                      type="button"
-                      onClick={() => {
-                        jumpToChapter(c);
-                        setChaptersOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-3 text-start text-sm hover:bg-accent ${
-                        active ? "font-semibold text-primary" : ""
-                      }`}
-                    >
-                      <span className="line-clamp-1">{c.title}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                        {formatDuration(start)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </DrawerContent>
-          </Drawer>
+          <div className="-me-2 justify-self-end">
+            <Drawer open={chaptersOpen} onOpenChange={setChaptersOpen}>
+              <DrawerTrigger asChild>
+                <Button variant="ghost" size="sm" className="gap-1.5 text-xs">
+                  <ListMusic className="h-4 w-4" />
+                  Chapters
+                </Button>
+              </DrawerTrigger>
+              <DrawerContent>
+                <DrawerHeader>
+                  <DrawerTitle>Chapters</DrawerTitle>
+                </DrawerHeader>
+                <div className="max-h-[60dvh] overflow-y-auto px-2 pb-6">
+                  {chapters.map((c) => {
+                    const start =
+                      (tracks.find((t) => t.index === c.trackIndex)?.startOffsetSec ?? 0) + c.startSec;
+                    const active = currentChapter?.index === c.index;
+                    return (
+                      <button
+                        key={c.index}
+                        type="button"
+                        onClick={() => {
+                          jumpToChapter(c);
+                          setChaptersOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-3 text-start text-sm hover:bg-accent ${
+                          active ? "font-semibold text-primary" : ""
+                        }`}
+                      >
+                        <span className="line-clamp-1">{c.title}</span>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {formatDuration(start)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </DrawerContent>
+            </Drawer>
+          </div>
         </div>
 
-        <div dir="ltr" className="mt-6 w-full">
+        <div dir="ltr" className="w-full space-y-2 border-t pt-4">
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full rounded-full bg-violet-500" style={{ width: `${Math.min(100, pct)}%` }} />
           </div>
-          <div className="mt-1.5 flex justify-between text-[11px] tabular-nums text-muted-foreground">
+          <div className="flex justify-between text-[11px] tabular-nums text-muted-foreground">
             <span>{Math.round(pct)}% complete</span>
             <span>{formatRemaining(remaining)} left</span>
           </div>
