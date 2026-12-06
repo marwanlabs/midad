@@ -30,8 +30,15 @@ export async function GET(request: NextRequest) {
         take: 6,
       }),
       prisma.annotation.findMany({
-        where: { book: { userId }, archivedFromReview: false, lapses: { gt: 0 } },
-        include: { book: { select: { id: true, title: true, author: true } } },
+        where: {
+          OR: [{ book: { userId } }, { audiobook: { userId } }],
+          archivedFromReview: false,
+          lapses: { gt: 0 },
+        },
+        include: {
+          book: { select: { id: true, title: true, author: true } },
+          audiobook: { select: { id: true, title: true, author: true } },
+        },
         orderBy: [{ lapses: "desc" }, { lastReviewedAt: "desc" }],
         take: 6,
       }),

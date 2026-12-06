@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
 
     // Readwise-style highlight queue
     const where: Record<string, unknown> = {
-      book: { userId },
+      OR: [{ book: { userId } }, { audiobook: { userId } }],
       archivedFromReview: false,
     };
     if (bookId && bookId !== "all") where.bookId = bookId;
@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
       where,
       include: {
         book: { select: { id: true, title: true, author: true } },
+        audiobook: { select: { id: true, title: true, author: true } },
       },
       orderBy: [{ dueAt: "asc" }, { createdAt: "desc" }],
     });

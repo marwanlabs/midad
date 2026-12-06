@@ -20,8 +20,13 @@ export async function GET(request: NextRequest) {
       scope === "vocabulary"
         ? Promise.resolve([])
         : prisma.annotation.findMany({
-            where: { book: { userId } },
-            include: { book: { select: { title: true, author: true } } },
+            where: {
+              OR: [{ book: { userId } }, { audiobook: { userId } }],
+            },
+            include: {
+              book: { select: { title: true, author: true } },
+              audiobook: { select: { title: true, author: true } },
+            },
             orderBy: { createdAt: "desc" },
           }),
       scope === "annotations"
@@ -41,9 +46,10 @@ export async function GET(request: NextRequest) {
         exportedAt: new Date().toISOString(),
         scope,
         annotations: annotations.map((a) => ({
-          bookTitle: a.book.title,
-          bookAuthor: a.book.author,
+          bookTitle: a.book?.title ?? a.audiobook?.title ?? "Untitled",
+          bookAuthor: a.book?.author ?? a.audiobook?.author ?? null,
           cfiRange: a.cfiRange,
+          timestampSec: a.timestampSec,
           highlightedText: a.highlightedText,
           noteContent: a.noteContent,
           colorCode: a.colorCode,
@@ -94,12 +100,12 @@ export async function GET(request: NextRequest) {
         for (const a of annotations) {
           rows.push(
             [
-              escapeCsv(a.book.title),
-              escapeCsv(a.book.author),
+              escapeCsv(a.book?.title ?? a.audiobook?.title ?? "Untitled"),
+              escapeCsv(a.book?.author ?? a.audiobook?.author ?? null),
               escapeCsv(a.colorCode),
               escapeCsv(a.highlightedText),
               escapeCsv(a.noteContent),
-              escapeCsv(a.cfiRange),
+              escapeCsv(a.cfiRange ?? (a.timestampSec != null ? `t=${Math.floor(a.timestampSec)}s` : null)),
               a.createdAt.toISOString(),
             ].join(",")
           );
@@ -110,7 +116,7 @@ export async function GET(request: NextRequest) {
           rows.push(
             [
               "Highlight",
-              escapeCsv(a.book.title),
+              escapeCsv(a.book?.title ?? a.audiobook?.title ?? "Untitled"),
               escapeCsv(a.highlightedText),
               escapeCsv(a.colorCode),
               escapeCsv(a.noteContent),
@@ -152,7 +158,9 @@ export async function GET(request: NextRequest) {
     if (annotations.length > 0) {
       lines.push("## Highlights & Notes", "");
       for (const a of annotations) {
-        lines.push(`### ${a.book.title}${a.book.author ? ` — ${a.book.author}` : ""}`);
+        const sourceTitle = a.book?.title ?? a.audiobook?.title ?? "Untitled";
+        const sourceAuthor = a.book?.author ?? a.audiobook?.author ?? null;
+        lines.push(`### ${sourceTitle}${sourceAuthor ? ` — ${sourceAuthor}` : ""}`);
         lines.push(`> ${a.highlightedText}`);
         if (a.noteContent) {
           lines.push("", `**Note:** ${a.noteContent}`);

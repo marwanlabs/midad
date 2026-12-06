@@ -54,14 +54,21 @@ export async function GET(request: NextRequest) {
 
     const annotationResults = await prisma.annotation.findMany({
       where: {
-        book: { userId },
-        OR: [
-          { highlightedText: { contains: q, mode: "insensitive" } },
-          { noteContent: { contains: q, mode: "insensitive" } },
+        AND: [
+          {
+            OR: [{ book: { userId } }, { audiobook: { userId } }],
+          },
+          {
+            OR: [
+              { highlightedText: { contains: q, mode: "insensitive" } },
+              { noteContent: { contains: q, mode: "insensitive" } },
+            ],
+          },
         ],
       },
       include: {
         book: { select: { id: true, title: true } },
+        audiobook: { select: { id: true, title: true } },
       },
       orderBy: { createdAt: "desc" },
       take: 20,
@@ -79,7 +86,9 @@ export async function GET(request: NextRequest) {
       annotationResults: annotationResults.map((a) => ({
         id: a.id,
         bookId: a.bookId,
-        bookTitle: a.book.title,
+        bookTitle: a.book?.title ?? a.audiobook?.title ?? "Untitled",
+        audiobookId: a.audiobookId,
+        timestampSec: a.timestampSec,
         cfiRange: a.cfiRange,
         highlightedText: a.highlightedText,
         noteContent: a.noteContent,
