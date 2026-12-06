@@ -84,13 +84,13 @@ import {
   Square,
   Tablet,
   Sparkles,
-  Trash2,
   Type,
   Undo2,
   Wand2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -384,9 +384,25 @@ function injectEpubDocumentStyles(
       ${isRtlBook ? "direction: rtl !important;" : ""}
       ${
         isShortTitlePage
-          ? "display: flex !important; flex-direction: column !important; justify-content: center !important; align-items: center !important; text-align: center !important; min-height: 82vh !important;"
+          ? "display: flex !important; flex-direction: column !important; justify-content: center !important; align-items: center !important; text-align: center !important; height: 100% !important; min-height: 100% !important; box-sizing: border-box !important; margin-top: 0 !important; margin-bottom: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important;"
           : ""
       }
+    }
+    ${
+      isShortTitlePage
+        ? `
+    body > *, body section, body div, body h1, body h2, body h3, body h4, body p {
+      margin-top: 0 !important;
+      margin-bottom: 0.5em !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      text-align: center !important;
+    }
+    body > *:last-child, body section:last-child, body h1:last-child, body p:last-child {
+      margin-bottom: 0 !important;
+    }
+    `
+        : ""
     }
     body *:not(mark[data-midad-ann-id]) {
       background-color: transparent !important;
@@ -454,6 +470,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const curlProgress = useMotionValue(0);
   const flipAnimatingRef = useRef(false);
   const [showHud, setShowHud] = useState(false);
+  const showHudRef = useRef(false);
+  showHudRef.current = showHud;
+  const hudWheelTsRef = useRef(0);
+  const hudSwipeRef = useRef<{ x: number; y: number; swiped: boolean } | null>(null);
   const [toc, setToc] = useState<NavItem[]>([]);
   const [annotations, setAnnotations] = useState<AnnotationRecord[]>([]);
   const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
@@ -537,14 +557,20 @@ export function EpubReader({ bookId }: { bookId: string }) {
   const pushTimelinePoint = useCallback(
     (cfi: string, pct: number, chapterLabel?: string) => {
       if (!cfi) return;
+      const book = bookRef.current;
+      let resolvedPct = pct;
+      if (book && book.locations.length() > 0) {
+        const computed = Math.round(book.locations.percentageFromCfi(cfi) * 100);
+        if (Number.isFinite(computed)) resolvedPct = computed;
+      }
       setTimelineHistory((prev) => {
-        if (prev[0] && Math.abs(prev[0].pct - pct) <= 1) return prev;
-        const filtered = prev.filter((item) => Math.abs(item.pct - pct) > 1);
+        if (prev[0] && Math.abs(prev[0].pct - resolvedPct) <= 1) return prev;
+        const filtered = prev.filter((item) => Math.abs(item.pct - resolvedPct) > 1);
         const next: TimelineEntry[] = [
           {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             cfi,
-            pct,
+            pct: resolvedPct,
             chapterLabel: chapterLabel || undefined,
             timestamp: Date.now(),
           },
@@ -566,9 +592,10 @@ export function EpubReader({ bookId }: { bookId: string }) {
           currentLabelRef.current
         );
       }
-      renditionRef.current?.display(targetCfi);
-      setProgressPct(targetPct);
+      currentCfiRef.current = targetCfi;
       progressPctRef.current = targetPct;
+      setProgressPct(targetPct);
+      void renditionRef.current?.display(targetCfi).catch(() => {});
       if (label) {
         toast.success(`Jumped to ${label} (${targetPct}%)`);
       }
@@ -834,7 +861,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const animEnabled = resolvedConfigRef.current.pageTurnAnimation;
       const style =
-        prefersReduced || !animEnabled
+        prefersReduced || !animEnabled || showHudRef.current
           ? "none"
           : prefsRef.current.pageTurnStyle ||
             resolvedConfigRef.current.pageTurnStyle ||
@@ -1329,10 +1356,16 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   e.preventDefault();
                   e.stopPropagation();
 
+                  const sectionHref =
+                    contents.section?.href ||
+                    (typeof (contents as { sectionIndex?: number }).sectionIndex === "number"
+                      ? book.spine.get((contents as { sectionIndex?: number }).sectionIndex!)?.href || ""
+                      : "") ||
+                    "";
                   const resolved = await resolveFootnoteFromBook(
                     book,
                     contents.document,
-                    contents.section?.href || "",
+                    sectionHref,
                     anchor
                   );
                   if (resolved) {
@@ -1340,7 +1373,9 @@ export function EpubReader({ bookId }: { bookId: string }) {
                   } else {
                     // Fallback: navigate to the link normally if we couldn't extract text
                     const href = anchor.getAttribute("href");
-                    if (href) rendition.display(href);
+                    if (href) {
+                      void rendition.display(href).catch(() => {});
+                    }
                   }
                   return;
                 }
@@ -1475,7 +1510,13 @@ export function EpubReader({ bookId }: { bookId: string }) {
         const startCfi =
           initialCfiParam || localDeviceProgress?.cfi || remoteProgress?.currentCfi;
         if (startCfi) currentCfiRef.current = startCfi;
-        await rendition.display(startCfi || undefined);
+        try {
+          await rendition.display(startCfi || undefined);
+        } catch {
+          // Stale or invalid saved CFI — fall back to the start of the book
+          currentCfiRef.current = "";
+          await rendition.display().catch(() => {});
+        }
 
         const nav = await book.loaded.navigation;
         if (mounted) setToc(nav.toc || []);
@@ -1513,6 +1554,32 @@ export function EpubReader({ bookId }: { bookId: string }) {
               currentLocation: Number.isFinite(currentLoc) ? Math.max(1, currentLoc) : prev.currentLocation,
               totalLocations: totalLocs > 0 ? totalLocs : prev.totalLocations,
             }));
+
+            // Reconcile saved timeline dots so each dot's % matches its true CFI position
+            if (totalLocs > 0) {
+              setTimelineHistory((prev) => {
+                if (prev.length === 0) return prev;
+                const repaired: TimelineEntry[] = [];
+                let changed = false;
+                for (const entry of prev) {
+                  let truePct = entry.pct;
+                  try {
+                    const computed = Math.round(book.locations.percentageFromCfi(entry.cfi) * 100);
+                    if (Number.isFinite(computed)) truePct = computed;
+                  } catch {
+                    // keep existing pct if CFI lookup fails
+                  }
+                  if (truePct !== entry.pct) changed = true;
+                  if (repaired.some((r) => Math.abs(r.pct - truePct) <= 1)) {
+                    changed = true;
+                    continue;
+                  }
+                  repaired.push({ ...entry, pct: truePct });
+                }
+                if (changed) saveTimelineHistory(bookId, repaired);
+                return changed ? repaired : prev;
+              });
+            }
           })
           .catch(() => {});
 
@@ -1571,6 +1638,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
 
             // Kindle Location Timeline: if user jumped >= 3% non-sequentially, record origin on timeline
             if (
+              hasLocations &&
               currentCfiRef.current &&
               currentCfiRef.current !== cfi &&
               Math.abs(nextPct - progressPctRef.current) >= 3
@@ -2347,6 +2415,15 @@ export function EpubReader({ bookId }: { bookId: string }) {
       <div
         className="relative flex-1 overflow-hidden transition-colors duration-300"
         style={{ backgroundColor: showHud ? colors.surface : colors.bg }}
+        onWheel={(e) => {
+          if (!showHud) return;
+          if (Math.abs(e.deltaY) < 10 && Math.abs(e.deltaX) < 10) return;
+          const now = Date.now();
+          if (now - hudWheelTsRef.current < 110) return;
+          hudWheelTsRef.current = now;
+          const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+          void advanceRendition(delta > 0 ? "next" : "prev");
+        }}
         onClick={(e) => {
           if (showHud && e.target === e.currentTarget) {
             setShowHud(false);
@@ -2364,8 +2441,8 @@ export function EpubReader({ bookId }: { bookId: string }) {
         <div
           className={`relative h-full w-full overflow-hidden transition-all duration-300 ease-out ${
             showHud
-              ? "scale-[0.86] rounded-2xl border shadow-2xl"
-              : "scale-100 rounded-none border-transparent shadow-none"
+              ? "rounded-2xl border shadow-2xl"
+              : "rounded-none border-transparent shadow-none"
           }`}
           style={{
             perspective: "1600px",
@@ -2396,12 +2473,34 @@ export function EpubReader({ bookId }: { bookId: string }) {
             />
           )}
 
-          {/* Kindle Zoom-Out Tap-to-Resume Fullscreen Overlay */}
+          {/* Kindle Zoom-Out Tap-to-Resume Fullscreen Overlay (supports quick swipe between pages) */}
           {showHud && (
             <button
               type="button"
               aria-label="Return to fullscreen reading"
-              onClick={() => setShowHud(false)}
+              onTouchStart={(e) => {
+                const t = e.touches[0];
+                if (t) hudSwipeRef.current = { x: t.clientX, y: t.clientY, swiped: false };
+              }}
+              onTouchEnd={(e) => {
+                const start = hudSwipeRef.current;
+                const t = e.changedTouches[0];
+                if (!start || !t) return;
+                const dx = t.clientX - start.x;
+                const dy = t.clientY - start.y;
+                if (Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy)) {
+                  start.swiped = true;
+                  const goNext = isRtlBookRef.current ? dx > 0 : dx < 0;
+                  void advanceRendition(goNext ? "next" : "prev");
+                }
+              }}
+              onClick={() => {
+                if (hudSwipeRef.current?.swiped) {
+                  hudSwipeRef.current = null;
+                  return;
+                }
+                setShowHud(false);
+              }}
               className="absolute inset-0 z-10 cursor-pointer bg-transparent"
             />
           )}
@@ -2758,6 +2857,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                       return (
                         <div
                           key={ann.id}
+                          data-swallow-target
                           className="flex items-start justify-between gap-2 rounded-xl border p-3"
                           style={{ borderInlineStartWidth: "4px", borderInlineStartColor: barColor }}
                         >
@@ -2807,14 +2907,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
                             >
                               <ImageIcon className="h-4 w-4" />
                             </Button>
-                            <Button
+                            <DeleteSwallowButton
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                              onClick={() => handleDeleteAnnotation(ann)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                              onDelete={() => handleDeleteAnnotation(ann)}
+                            />
                           </div>
                         </div>
                       );
@@ -2831,6 +2929,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
                 {bookmarks.map((bm) => (
                   <div
                     key={bm.id}
+                    data-swallow-target
                     className="flex items-center justify-between gap-2 rounded-xl border p-3"
                   >
                     <button
@@ -2854,14 +2953,12 @@ export function EpubReader({ bookId }: { bookId: string }) {
                         <span>{new Date(bm.createdAt).toLocaleDateString()}</span>
                       </div>
                     </button>
-                    <Button
+                    <DeleteSwallowButton
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => handleDeleteBookmark(bm.id)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                      onDelete={() => handleDeleteBookmark(bm.id)}
+                    />
                   </div>
                 ))}
                 {bookmarks.length === 0 && (

@@ -8,10 +8,10 @@ import {
   Monitor,
   Smartphone,
   Tablet,
-  Trash2,
   Undo2,
   X,
 } from "lucide-react";
+import { DeleteSwallowButton } from "@/components/ui/delete-swallow-button";
 import { formatRelativeTime } from "@/lib/device-identity";
 
 export interface TimelineEntry {
@@ -85,6 +85,7 @@ export function LocationTimelineTrack({
           <button
             key={entry.id}
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onJump(entry.cfi, entry.pct, entry.chapterLabel);
@@ -103,6 +104,7 @@ export function LocationTimelineTrack({
           <button
             key={dev.deviceId}
             type="button"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onJump(dev.currentCfi, pct, dev.deviceName);
@@ -161,15 +163,16 @@ export function LocationTimelineStrip({
             </span>
             <div className="flex items-center gap-1">
               {entries.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onClearHistory}
+                <DeleteSwallowButton
+                  variant="ghost"
+                  size="sm"
+                  onDelete={onClearHistory}
                   title="Clear jump history"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] opacity-65 hover:bg-accent hover:opacity-100"
+                  iconClassName="h-3 w-3"
+                  className="h-auto gap-1 rounded-md px-1.5 py-0.5 text-[11px] opacity-65 hover:bg-accent hover:opacity-100"
                 >
-                  <Trash2 className="h-3 w-3" />
                   Clear
-                </button>
+                </DeleteSwallowButton>
               )}
               <button
                 type="button"
