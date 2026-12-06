@@ -517,8 +517,27 @@ function PlayerBody({ audiobook }: { audiobook: AudiobookDetail }) {
   const [chaptersOpen, setChaptersOpen] = useState(false);
 
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center px-4 py-6">
-      <div className="flex w-full max-w-md flex-col gap-6 rounded-3xl border bg-card/80 p-6 shadow-xl backdrop-blur-sm">
+    <div className="relative flex min-h-dvh w-full items-center justify-center overflow-hidden px-4 py-6">
+      {/* Ambient backdrop (blurred cover art or layered mesh glow) */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        {audiobook.hasCover ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/audiobooks/${audiobook.id}/cover`}
+            alt=""
+            className="h-full w-full scale-125 object-cover opacity-35 blur-3xl saturate-150"
+          />
+        ) : (
+          <>
+            <div className="absolute -left-24 -top-24 h-[28rem] w-[28rem] rounded-full bg-violet-600/25 blur-3xl" />
+            <div className="absolute -bottom-24 -right-24 h-[28rem] w-[28rem] rounded-full bg-sky-500/20 blur-3xl" />
+            <div className="absolute left-1/2 top-1/2 h-[24rem] w-[24rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-500/15 blur-3xl" />
+          </>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-background/40 via-background/60 to-background/85" />
+      </div>
+
+      <div className="flex w-full max-w-md flex-col gap-6 rounded-3xl border border-border/60 bg-card/70 p-6 shadow-2xl backdrop-blur-xl">
         <div className="flex items-center justify-between">
           <Button asChild variant="ghost" size="icon" className="-ms-2" aria-label="Back to library">
             <Link href="/">
