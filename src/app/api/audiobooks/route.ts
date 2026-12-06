@@ -27,7 +27,14 @@ export async function GET(request: NextRequest) {
             take: 1,
             include: {
               audiobook: {
-                select: { id: true, title: true, author: true, coverImagePath: true, totalDurationSec: true },
+                select: {
+                  id: true,
+                  title: true,
+                  author: true,
+                  coverImagePath: true,
+                  totalDurationSec: true,
+                  progress: { select: { finished: true } },
+                },
               },
             },
           },
@@ -38,6 +45,8 @@ export async function GET(request: NextRequest) {
     const entries = devices.flatMap((dev) => {
       const latest = dev.listeningProgresses[0];
       if (!latest?.audiobook) return [];
+      const pct = Number(latest.progressPercentage ?? 0);
+      if (latest.audiobook.progress?.finished || pct >= 99.5) return [];
       return [
         {
           deviceId: dev.id,

@@ -39,6 +39,7 @@ export function formatDuration(totalSec: number): string {
 
 export function formatRemaining(remainingSec: number): string {
   const s = Math.max(0, Math.round(remainingSec));
+  if (s === 0) return "0m";
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   if (h > 0) return `${h}h ${m}m`;

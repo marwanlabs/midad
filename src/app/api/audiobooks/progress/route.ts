@@ -46,7 +46,9 @@ export async function POST(request: NextRequest) {
 
     const positionSec = Math.max(0, Math.min(Number(body.positionSec ?? 0), track.durationSec));
     const globalPositionSec = track.startOffsetSec + positionSec;
-    const finished = Boolean(body.finished);
+    const finished =
+      Boolean(body.finished) ||
+      (ab.totalDurationSec > 0 && globalPositionSec >= ab.totalDurationSec - 2);
     const pct = finished
       ? 100
       : ab.totalDurationSec > 0
