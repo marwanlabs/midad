@@ -182,8 +182,9 @@ model UserSettings {
   pageTurnStyle     String   @default("flip") @map("page_turn_style") @db.VarChar(20)
   volumeKeyTurn     Boolean  @default(false) @map("volume_key_turn")
   volumeKeyInvert   Boolean  @default(false) @map("volume_key_invert")
-  defaultNoteMode   String   @default("text") @map("default_note_mode") @db.VarChar(20)
-  aiConfig          Json?    @map("ai_config")
+  defaultNoteMode    String   @default("text") @map("default_note_mode") @db.VarChar(20)
+  maxRecentLocations Int      @default(5) @map("max_recent_locations")
+  aiConfig           Json?    @map("ai_config")
   updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("user_settings")

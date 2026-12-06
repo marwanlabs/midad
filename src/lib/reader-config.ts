@@ -36,6 +36,7 @@ export interface UserReaderSettings {
   volumeKeyTurn: boolean;
   volumeKeyInvert: boolean;
   defaultNoteMode: NoteMode;
+  maxRecentLocations: number;
   aiConfig: AiConfig;
 }
 
@@ -55,6 +56,7 @@ export interface ResolvedBookConfig {
   volumeKeyTurn: boolean;
   volumeKeyInvert: boolean;
   defaultNoteMode: NoteMode;
+  maxRecentLocations: number;
   aiConfig: AiConfig;
 }
 
@@ -105,6 +107,7 @@ export const DEFAULT_USER_READER_SETTINGS: UserReaderSettings = {
   volumeKeyTurn: false,
   volumeKeyInvert: false,
   defaultNoteMode: "text",
+  maxRecentLocations: 5,
   aiConfig: DEFAULT_AI_CONFIG,
 };
 
@@ -118,6 +121,12 @@ export const EMPTY_BOOK_READER_SETTINGS: BookReaderSettings = {
 const GLOBAL_SETTINGS_CACHE_KEY = "maktaba-user-reader-settings-v1";
 const bookSettingsCacheKey = (bookId: string) =>
   `maktaba-book-reader-settings-v1-${bookId}`;
+
+export function clampMaxRecentLocations(val: unknown): number {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n)) return 5;
+  return Math.max(1, Math.min(20, n));
+}
 
 export function normalizeHex(input: string, fallback = "#FDE047"): string {
   const cleaned = input.trim();
@@ -278,6 +287,7 @@ export function resolveBookConfig(
       bookSettings?.defaultNoteMode === "text"
         ? bookSettings.defaultNoteMode
         : globalSettings.defaultNoteMode,
+    maxRecentLocations: clampMaxRecentLocations(globalSettings.maxRecentLocations),
     aiConfig: globalSettings.aiConfig,
   };
 }
@@ -310,6 +320,7 @@ export function loadCachedGlobalSettings(): UserReaderSettings {
           : DEFAULT_USER_READER_SETTINGS.volumeKeyInvert,
       defaultNoteMode:
         p.defaultNoteMode === "handwritten" ? "handwritten" : "text",
+      maxRecentLocations: clampMaxRecentLocations(p.maxRecentLocations),
       aiConfig: sanitizeAiConfig(p.aiConfig),
     };
   } catch {
@@ -345,6 +356,7 @@ export async function fetchAndCacheGlobalSettings(): Promise<UserReaderSettings>
         volumeKeyInvert: Boolean(data.settings.volumeKeyInvert),
         defaultNoteMode:
           data.settings.defaultNoteMode === "handwritten" ? "handwritten" : "text",
+        maxRecentLocations: clampMaxRecentLocations(data.settings.maxRecentLocations),
         aiConfig: sanitizeAiConfig(data.settings.aiConfig),
       };
       cacheGlobalSettings(next);

@@ -507,6 +507,52 @@ export default function SettingsPage() {
               </TabsList>
             </Tabs>
           </div>
+
+          <Separator />
+
+          {/* Max Recent Locations (Reading Timeline) */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <Clock className="h-4 w-4 text-primary" />
+                <h2>Max Recent Locations</h2>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Maximum number of recent jump dots kept in the Reading Timeline (1–20, default 5).
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 w-8 p-0"
+                disabled={readerSettings.maxRecentLocations <= 1}
+                onClick={() => {
+                  const next = Math.max(1, readerSettings.maxRecentLocations - 1);
+                  updateReaderSettings({ maxRecentLocations: next });
+                }}
+              >
+                -
+              </Button>
+              <span className="w-8 text-center text-sm font-semibold tabular-nums">
+                {readerSettings.maxRecentLocations}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 w-8 p-0"
+                disabled={readerSettings.maxRecentLocations >= 20}
+                onClick={() => {
+                  const next = Math.min(20, readerSettings.maxRecentLocations + 1);
+                  updateReaderSettings({ maxRecentLocations: next });
+                }}
+              >
+                +
+              </Button>
+            </div>
+          </div>
         </section>
 
         {/* AI Assistant & Voice Dictation (BYOK) */}

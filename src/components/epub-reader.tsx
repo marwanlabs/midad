@@ -554,6 +554,17 @@ export function EpubReader({ bookId }: { bookId: string }) {
     fetchAndCacheGlobalSettings().then(setGlobalSettings).catch(() => {});
   }, [bookId]);
 
+  // Keep timelineHistory trimmed to the user's configured maxRecentLocations
+  useEffect(() => {
+    const limit = resolvedConfig.maxRecentLocations;
+    setTimelineHistory((prev) => {
+      if (prev.length <= limit) return prev;
+      const trimmed = prev.slice(0, limit);
+      saveTimelineHistory(bookId, trimmed);
+      return trimmed;
+    });
+  }, [bookId, resolvedConfig.maxRecentLocations]);
+
   const pushTimelinePoint = useCallback(
     (cfi: string, pct: number, chapterLabel?: string) => {
       if (!cfi) return;
@@ -566,6 +577,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
       setTimelineHistory((prev) => {
         if (prev[0] && Math.abs(prev[0].pct - resolvedPct) <= 1) return prev;
         const filtered = prev.filter((item) => Math.abs(item.pct - resolvedPct) > 1);
+        const limit = resolvedConfigRef.current.maxRecentLocations;
         const next: TimelineEntry[] = [
           {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -575,7 +587,7 @@ export function EpubReader({ bookId }: { bookId: string }) {
             timestamp: Date.now(),
           },
           ...filtered,
-        ].slice(0, 12);
+        ].slice(0, limit);
         saveTimelineHistory(bookId, next);
         return next;
       });

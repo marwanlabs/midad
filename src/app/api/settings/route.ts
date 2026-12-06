@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/auth";
 import {
   DEFAULT_USER_READER_SETTINGS,
+  clampMaxRecentLocations,
   sanitizeHighlightColors,
   type UserReaderSettings,
 } from "@/lib/reader-config";
@@ -26,6 +27,7 @@ export async function GET() {
       volumeKeyTurn: row.volumeKeyTurn,
       volumeKeyInvert: row.volumeKeyInvert,
       defaultNoteMode: row.defaultNoteMode === "handwritten" ? "handwritten" : "text",
+      maxRecentLocations: clampMaxRecentLocations(row.maxRecentLocations),
       aiConfig: sanitizeAiConfig(row.aiConfig),
     };
 
@@ -62,6 +64,7 @@ export async function PUT(request: NextRequest) {
         : DEFAULT_USER_READER_SETTINGS.volumeKeyInvert;
     const defaultNoteMode =
       body.defaultNoteMode === "handwritten" ? "handwritten" : "text";
+    const maxRecentLocations = clampMaxRecentLocations(body.maxRecentLocations);
     const aiConfig = sanitizeAiConfig(body.aiConfig);
 
     const saved = await prisma.userSettings.upsert({
@@ -75,6 +78,7 @@ export async function PUT(request: NextRequest) {
         volumeKeyTurn,
         volumeKeyInvert,
         defaultNoteMode,
+        maxRecentLocations,
         aiConfig: aiConfig as unknown as Prisma.InputJsonValue,
       },
       create: {
@@ -87,6 +91,7 @@ export async function PUT(request: NextRequest) {
         volumeKeyTurn,
         volumeKeyInvert,
         defaultNoteMode,
+        maxRecentLocations,
         aiConfig: aiConfig as unknown as Prisma.InputJsonValue,
       },
     });
@@ -100,6 +105,7 @@ export async function PUT(request: NextRequest) {
       volumeKeyTurn: saved.volumeKeyTurn,
       volumeKeyInvert: saved.volumeKeyInvert,
       defaultNoteMode: saved.defaultNoteMode === "handwritten" ? "handwritten" : "text",
+      maxRecentLocations: clampMaxRecentLocations(saved.maxRecentLocations),
       aiConfig: sanitizeAiConfig(saved.aiConfig),
     };
 
